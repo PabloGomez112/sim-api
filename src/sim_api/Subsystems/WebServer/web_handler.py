@@ -17,8 +17,9 @@ Creado: 2026-11-30
 """
 
 from http.server import BaseHTTPRequestHandler
-from endpoint_entity import EndpointEntity
-from Utils.endpoint_types import EndpointType
+from .endpoint_entity import EndpointEntity
+from sim_api.Utils.endpoint_types import EndpointType
+from sim_api.Utils.LogManager import log_message
 from typing import List
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -28,13 +29,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.endpoints: List[EndpointEntity] = list()
 
 
-    def add_endpoint(self, name: str,  type: EndpointType):
+    def add_endpoint(self, name: str,  req_type: EndpointType):
         """
         Agrega un endpoint a la lista de endpoints activos
         a name se le agrega el prefijo '/' para que concuerde como un endpoint
         """
 
-        new_endpoint = EndpointEntity(name)
+        new_endpoint = EndpointEntity(name, req_type)
         self.endpoints.append(new_endpoint)
 
     def remove_endpoint(self, name: str):
@@ -45,6 +46,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 
     def do_GET(self):
+        log_message(__file__, f"REQUEST_GET on  {self.path}")
+
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()

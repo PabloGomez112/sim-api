@@ -17,7 +17,7 @@ Creado: 2026-11-30
 """
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from web_handler import RequestHandler
+from .web_handler import RequestHandler
 
 class WebServer():
     def __init__(self, port: int) -> None:
@@ -29,5 +29,3 @@ class WebServer():
         self.server.serve_forever()
 
 
-server = WebServer(7777)
-server.start_server()

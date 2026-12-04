@@ -7,7 +7,7 @@
 # Licensed under the MIT License. See the LICENSE file in the project root
 # for the full license text.
 
-from Utils.endpoint_types import EndpointType
+from sim_api.Utils.endpoint_types import EndpointType
 
 
 """
