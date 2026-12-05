@@ -24,9 +24,9 @@ Creado: 2026-11-30
 
 
 class Response():
-    def __init__(self, response_type, body):
-        self.response_type = _set_type(response_type)
-        self.body = _set_body(body)
+    def __init__(self, response_type: tuple, body):
+        self._set_type(response_type)
+        self._set_body(body)
     
     def _set_type(self, response_type):
         self.response_type = response_type
@@ -36,9 +36,17 @@ class Response():
 
     def get_type(self):
         return self.response_type
+    
+    def get_type_key(self):
+        return self.response_type[0]
+
+    def get_type_value(self):
+        return self.response_type[1]
 
     def get_body(self):
         return self.body
+    
+
 
 
 class ResponseJson(Response):    

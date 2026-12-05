@@ -17,40 +17,57 @@ Creado: 2026-11-30
 """
 
 from http.server import BaseHTTPRequestHandler
+
+from sim_api.Subsystems.WebServer.response_entity import Response, ResponseHtml
 from .endpoint_entity import EndpointEntity
 from sim_api.Utils.endpoint_types import EndpointType
 from sim_api.Utils.LogManager import log_message
 from typing import List
+from sim_api.Config import DEBUG_MODE
+from sim_api.Utils.endpoint_types import EndpointType
+from sim_api.Subsystems.WebServer.EndpointRegistry import EndpointRegistry
 
 class RequestHandler(BaseHTTPRequestHandler):
-    def __init__(self, request, client_address, server) -> None:
+    def __init__(self, request, client_address, server) -> None: 
+        self.endpoint_manager = EndpointRegistry()
         super().__init__(request, client_address, server)
         
-        self.endpoints: List[EndpointEntity] = list()
-
-
-    def add_endpoint(self, name: str,  req_type: EndpointType):
-        """
-        Agrega un endpoint a la lista de endpoints activos
-        a name se le agrega el prefijo '/' para que concuerde como un endpoint
-        """
-
-        new_endpoint = EndpointEntity(name, req_type)
-        self.endpoints.append(new_endpoint)
-
-    def remove_endpoint(self, name: str):
-        for i in range(len(self.endpoints)):
-            if name == self.endpoints[i].get_name():
-                self.endpoints.pop(i)
-                break
-
-
     def do_GET(self):
-        log_message(__file__, f"REQUEST_GET on  {self.path}")
+        requested_path_parsed = self.path.split('/')
 
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html")
-        self.end_headers()
-        self.wfile.write("<html><title>SIM-API</title><body><h1>Hello World!</h1></body></html>".encode("utf-8"))
+        if DEBUG_MODE:
+            log_message(__file__, f"REQUEST_GET on  {self.path}")
+            log_message(__file__, f"PATH Parsed: {requested_path_parsed}")
+        
+        # Here I need to generate another way to detect endpoints with sub-endpoints -> /example/here
+        entity = self.get_endpoint_if_exists(requested_path_parsed[0])
 
+        if entity and entity.request_type == EndpointType.GET:
+            self.send_response(200)
+            self.send_header(entity.get_response().get_type_key(), entity.get_response().get_type_value())
+            self.end_headers()
+            self.wfile.write(entity.get_response().get_body().encode("utf-8"))
+
+        else:
+            self.send_response(404)
+            response = ResponseHtml("<h1>Ocurrio un error...</h1>")
+            self.send_header(response.get_type_key(), response.get_type_value())
+            self.end_headers()
+            self.wfile.write("<html><h1>Ocurrio un error...</h1></html>".encode('utf-8'))
+            
+
+
+
+    def get_endpoint_if_exists(self, n: str) -> EndpointEntity | None:
+        if DEBUG_MODE:
+            log_message(__file__, f"Endpoint {n} exists?")
+            log_message(__file__, f'Endpoints registered: {self.endpoint_manager.get_endpoints()}')
+
+        for e in self.endpoint_manager.get_endpoints():
+            if DEBUG_MODE:
+                log_message(__file__, f"Checking if endpoint: {e.get_name()} is equal to: {n}")
+            if n == e.get_name():
+                return e
+
+        return None
 
