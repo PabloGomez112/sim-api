@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*$py.class
+data/state.json
+data/*.bak
+data/*.tmp

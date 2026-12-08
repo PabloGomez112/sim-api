@@ -1,0 +1,341 @@
+[
+  {
+    "id": "proj-ecommerce",
+    "name": "Proyecto E-Commerce",
+    "port": 8080,
+    "serverActive": true,
+    "groups": [
+      "Autenticacion",
+      "Catalogo y Usuarios"
+    ],
+    "collapsedGroups": {},
+    "security": {
+      "bearerToken": "simapi_token_2026",
+      "globalTokenEnforce": false,
+      "cookieName": "simapi_role",
+      "guestBehavior": "forbidden"
+    },
+    "entities": [
+      {
+        "id": "ent-usuario",
+        "name": "Usuario",
+        "fields": [
+          {
+            "name": "id",
+            "type": "Int"
+          },
+          {
+            "name": "nombre",
+            "type": "String"
+          },
+          {
+            "name": "correo",
+            "type": "String"
+          },
+          {
+            "name": "edad",
+            "type": "Int"
+          },
+          {
+            "name": "fecha_registro",
+            "type": "Date"
+          }
+        ]
+      },
+      {
+        "id": "ent-producto",
+        "name": "Producto",
+        "fields": [
+          {
+            "name": "id",
+            "type": "Int"
+          },
+          {
+            "name": "sku",
+            "type": "String"
+          },
+          {
+            "name": "titulo",
+            "type": "String"
+          },
+          {
+            "name": "precio",
+            "type": "Float"
+          },
+          {
+            "name": "stock",
+            "type": "Int"
+          }
+        ]
+      }
+    ],
+    "memory": {
+      "ent-usuario": [
+        {
+          "id": 1,
+          "nombre": "Elena Morales",
+          "correo": "elena@dominio.com",
+          "edad": 29,
+          "fecha_registro": "2026-02-14"
+        },
+        {
+          "id": 2,
+          "nombre": "Carlos Mendez",
+          "correo": "carlos@dominio.com",
+          "edad": 34,
+          "fecha_registro": "2026-03-01"
+        }
+      ],
+      "ent-producto": [
+        {
+          "id": 101,
+          "sku": "MON-27-4K",
+          "titulo": "Monitor IPS 27 Pulgadas",
+          "precio": 349.99,
+          "stock": 18
+        },
+        {
+          "id": 102,
+          "sku": "TEC-MEC-87",
+          "titulo": "Teclado Mecanico Compacto",
+          "precio": 89.5,
+          "stock": 42
+        }
+      ]
+    },
+    "endpoints": [
+      {
+        "id": "ep-login",
+        "parentId": null,
+        "group": "Autenticacion",
+        "path": "/login",
+        "description": "Inicio de sesion simulado y entrega de credenciales",
+        "entityId": "",
+        "requireToken": false,
+        "checkCookieRole": false,
+        "methods": {
+          "GET": {
+            "enabled": false,
+            "status": 200,
+            "source": "hardcoded",
+            "body": "{}"
+          },
+          "POST": {
+            "enabled": true,
+            "status": 200,
+            "source": "hardcoded",
+            "body": "{\n  \"autenticado\": true,\n  \"token\": \"simapi_token_2026\",\n  \"rol\": \"admin\",\n  \"expira_en\": 3600\n}"
+          },
+          "PUT": {
+            "enabled": false,
+            "status": 200,
+            "source": "hardcoded",
+            "body": "{}"
+          },
+          "DELETE": {
+            "enabled": false,
+            "status": 204,
+            "source": "hardcoded",
+            "body": "{}"
+          }
+        }
+      },
+      {
+        "id": "ep-usuarios",
+        "parentId": null,
+        "group": "Catalogo y Usuarios",
+        "path": "/usuarios",
+        "description": "Coleccion principal de usuarios registrados en memoria",
+        "entityId": "ent-usuario",
+        "requireToken": false,
+        "checkCookieRole": true,
+        "methods": {
+          "GET": {
+            "enabled": true,
+            "status": 200,
+            "source": "memory",
+            "body": "[\n  {\n    \"id\": 1,\n    \"nombre\": \"Elena Morales\",\n    \"correo\": \"elena@dominio.com\",\n    \"edad\": 29,\n    \"fecha_registro\": \"2026-02-14\"\n  }\n]"
+          },
+          "POST": {
+            "enabled": true,
+            "status": 201,
+            "source": "memory",
+            "body": "{\n  \"nombre\": \"Nuevo Usuario\",\n  \"correo\": \"nuevo@dominio.com\",\n  \"edad\": 25,\n  \"fecha_registro\": \"2026-12-07\"\n}"
+          },
+          "PUT": {
+            "enabled": false,
+            "status": 200,
+            "source": "memory",
+            "body": "{}"
+          },
+          "DELETE": {
+            "enabled": false,
+            "status": 200,
+            "source": "memory",
+            "body": "{}"
+          }
+        }
+      },
+      {
+        "id": "ep-usuario-id",
+        "parentId": "ep-usuarios",
+        "group": "Catalogo y Usuarios",
+        "path": "/usuarios/:id",
+        "description": "Consulta, actualizacion y eliminacion de un usuario por identificador",
+        "entityId": "ent-usuario",
+        "requireToken": true,
+        "checkCookieRole": false,
+        "methods": {
+          "GET": {
+            "enabled": true,
+            "status": 200,
+            "source": "memory",
+            "body": "{\n  \"id\": 1,\n  \"nombre\": \"Elena Morales\",\n  \"correo\": \"elena@dominio.com\",\n  \"edad\": 29,\n  \"fecha_registro\": \"2026-02-14\"\n}"
+          },
+          "POST": {
+            "enabled": false,
+            "status": 201,
+            "source": "memory",
+            "body": "{}"
+          },
+          "PUT": {
+            "enabled": true,
+            "status": 200,
+            "source": "memory",
+            "body": "{\n  \"nombre\": \"Elena Morales Actualizada\",\n  \"edad\": 30\n}"
+          },
+          "DELETE": {
+            "enabled": true,
+            "status": 200,
+            "source": "memory",
+            "body": "{\n  \"eliminado\": true\n}"
+          }
+        }
+      },
+      {
+        "id": "ep-productos",
+        "parentId": null,
+        "group": "Catalogo y Usuarios",
+        "path": "/productos",
+        "description": "Listado y alta de productos del catalogo",
+        "entityId": "ent-producto",
+        "requireToken": false,
+        "checkCookieRole": false,
+        "methods": {
+          "GET": {
+            "enabled": true,
+            "status": 200,
+            "source": "memory",
+            "body": "[\n  {\n    \"id\": 101,\n    \"sku\": \"MON-27-4K\",\n    \"titulo\": \"Monitor IPS 27 Pulgadas\",\n    \"precio\": 349.99,\n    \"stock\": 18\n  }\n]"
+          },
+          "POST": {
+            "enabled": true,
+            "status": 201,
+            "source": "memory",
+            "body": "{\n  \"sku\": \"AUD-PRO-01\",\n  \"titulo\": \"Audifonos Estudio\",\n  \"precio\": 129,\n  \"stock\": 15\n}"
+          },
+          "PUT": {
+            "enabled": false,
+            "status": 200,
+            "source": "memory",
+            "body": "{}"
+          },
+          "DELETE": {
+            "enabled": false,
+            "status": 200,
+            "source": "memory",
+            "body": "{}"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "proj-portal",
+    "name": "Portal Clientes",
+    "port": 8090,
+    "serverActive": true,
+    "groups": [
+      "Soporte"
+    ],
+    "collapsedGroups": {},
+    "security": {
+      "bearerToken": "portal_key_990",
+      "globalTokenEnforce": true,
+      "cookieName": "portal_session_role",
+      "guestBehavior": "masked"
+    },
+    "entities": [
+      {
+        "id": "ent-ticket",
+        "name": "TicketSoporte",
+        "fields": [
+          {
+            "name": "id",
+            "type": "Int"
+          },
+          {
+            "name": "asunto",
+            "type": "String"
+          },
+          {
+            "name": "prioridad",
+            "type": "String"
+          },
+          {
+            "name": "creado",
+            "type": "Date"
+          }
+        ]
+      }
+    ],
+    "memory": {
+      "ent-ticket": [
+        {
+          "id": 501,
+          "asunto": "Consulta sobre facturacion mensual",
+          "prioridad": "Media",
+          "creado": "2026-12-05"
+        }
+      ]
+    },
+    "endpoints": [
+      {
+        "id": "ep-tickets",
+        "parentId": null,
+        "group": "Soporte",
+        "path": "/tickets",
+        "description": "Gestion de tickets de atencion a clientes",
+        "entityId": "ent-ticket",
+        "requireToken": true,
+        "checkCookieRole": false,
+        "methods": {
+          "GET": {
+            "enabled": true,
+            "status": 200,
+            "source": "memory",
+            "body": "[\n  {\n    \"id\": 501,\n    \"asunto\": \"Consulta sobre facturacion mensual\",\n    \"prioridad\": \"Media\",\n    \"creado\": \"2026-12-05\"\n  }\n]"
+          },
+          "POST": {
+            "enabled": true,
+            "status": 201,
+            "source": "memory",
+            "body": "{\n  \"asunto\": \"Nuevo reporte tecnico\",\n  \"prioridad\": \"Alta\",\n  \"creado\": \"2026-12-07\"\n}"
+          },
+          "PUT": {
+            "enabled": false,
+            "status": 200,
+            "source": "memory",
+            "body": "{}"
+          },
+          "DELETE": {
+            "enabled": false,
+            "status": 200,
+            "source": "memory",
+            "body": "{}"
+          }
+        }
+      }
+    ]
+  }
+]
