@@ -1,9 +1,14 @@
+"""Lanzador de desarrollo equivalente a ``python app.py``.
+
+Se mantiene para quien prefiera ejecutar desde la carpeta ``src``.
+"""
+
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from sim_api.main import main
+from simapi.cli import main
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

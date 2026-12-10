@@ -23,8 +23,9 @@ from tkinter import font as tkfont
 import tkinter as tk
 from typing import Any
 
+from sim_api.server import ServerManager
+
 from .i18n import T, set_language
-from .mock_server import ServerManager
 from .store import FIELD_TYPES, HTTP_METHODS, STATUS_CODES, Store, sample_object
 
 APP_NAME = "SimAPI"

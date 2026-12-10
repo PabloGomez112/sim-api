@@ -26,12 +26,11 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-HTTP_METHODS = ("GET", "POST", "PUT", "DELETE")
+from sim_api.schema import FIELD_TYPES, HTTP_METHODS, STATUS_CODES, sample_object
+
 THEMES = ("swiss", "industrial", "win95")
 MODES = ("light", "dark")
 LANGUAGES = ("es", "en")
-FIELD_TYPES = ("String", "Int", "Float", "Date")
-STATUS_CODES = (200, 201, 204, 400, 401, 403, 404)
 
 
 # ---------------------------------------------------------------------------
@@ -97,28 +96,6 @@ def _default_method(enabled: bool = False, status: int = 200, source: str = "mem
         "source": source if source in ("memory", "hardcoded") else "memory",
         "body": body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, indent=2),
     }
-
-
-def sample_object(entity: dict, index: int = 0) -> dict:
-    """Genera un objeto de ejemplo a partir de los campos de una entidad."""
-    obj: dict = {}
-    fields = entity.get("fields") or []
-    for pos, field in enumerate(fields):
-        if not isinstance(field, dict):
-            continue
-        name = _clean_str(field.get("name"), "campo")
-        ftype = field.get("type") if field.get("type") in FIELD_TYPES else "String"
-        if name.lower() == "id":
-            obj[name] = index + 1
-        elif ftype == "Int":
-            obj[name] = 10 + pos + index
-        elif ftype == "Float":
-            obj[name] = 99.5
-        elif ftype == "Date":
-            obj[name] = "2026-12-07"
-        else:
-            obj[name] = f"Ejemplo_{name}"
-    return obj
 
 
 def normalize_methods(methods: Any, default_source: str = "memory") -> dict:

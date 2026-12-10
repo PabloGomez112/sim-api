@@ -34,6 +34,18 @@ o directamente:
 python3 app.py
 ```
 
+También se puede instalar como paquete de Python y ejecutar desde cualquier
+carpeta:
+
+```bash
+python3 -m pip install .
+simapi
+```
+
+El comando instalado guarda el estado en la carpeta de datos del usuario
+(`~/.local/share/simapi` en Linux). En el repositorio se sigue usando
+`data/state.json`; `SIMAPI_DATA_DIR` permite elegir otra carpeta.
+
 Se abre la ventana de SimAPI. Al arrancar se levantan los servidores simulados
 de los proyectos que tengan `serverActive: true`:
 
@@ -115,32 +127,49 @@ curl http://127.0.0.1:8080/usuarios \
 
 ```text
 SIMAPI/
-├── app.py                    # lanzador de la ventana de escritorio
+├── app.py                    # lanzador de desarrollo (equivale a `simapi`)
 ├── run.sh                    # lanzador de shell
+├── pyproject.toml            # empaquetado e instalación con pip
 ├── README.md
 ├── data/
-│   └── state.json            # estado persistido
+│   └── state.json            # estado persistido (modo repositorio)
 ├── docs/
 │   └── captura.png           # captura de referencia
-└── simapi/
-    ├── desktop_app.py        # interfaz Tkinter, temas y simulador
-    ├── store.py              # normalización y persistencia del estado
-    ├── mock_server.py        # servidores REST reales y enrutador
-    ├── defaults.json         # proyectos de ejemplo
-    └── __init__.py
+├── src/
+│   ├── run.py                # lanzador alternativo desde src/
+│   ├── sim_api/              # BACKEND: servidores, rutas y seguridad
+│   │   ├── server.py         # MockServer + ServerManager por proyecto
+│   │   ├── http_handler.py   # enrutado, CORS, memoria y auth
+│   │   ├── schema.py         # métodos, estados y datos de ejemplo
+│   │   └── Subsystems/WebServer/
+│   │       ├── web_server.py     # servidor manual (WebServer)
+│   │       ├── EndpointRegistry.py
+│   │       ├── endpoint_entity.py
+│   │       └── response_entity.py
+│   └── simapi/               # FRONTEND de escritorio
+│       ├── cli.py            # comando `simapi`
+│       ├── desktop_app.py    # interfaz Tkinter, temas y simulador
+│       ├── store.py          # normalización y persistencia del estado
+│       ├── defaults.json     # proyectos de ejemplo (package data)
+│       └── mock_server.py    # alias compatible de sim_api.server
+└── tests/
+    └── test_backend.py       # pruebas del backend con unittest
 ```
 
 ### Arquitectura
 
-1. `Store` carga y normaliza el documento de estado, y lo guarda de forma
-   atómica. Todas las lecturas devuelven copias profundas para que la UI y los
-   hilos HTTP no compartan estructuras mutables.
-2. `ServerManager` arranca, detiene y reconcilia un `ThreadingHTTPServer` por
-   proyecto. Cada petición lee el estado actual del `Store`, por lo que los
-   cambios de rutas, seguridad y memoria se aplican al instante.
-3. `desktop_app.SimAPIWindow` construye la ventana, edita el estado a través del
-   `Store`, llama a `ServerManager.reconcile()` y lanza peticiones HTTP con
-   `urllib` desde el simulador.
+1. `simapi.Store` carga y normaliza el documento de estado, y lo guarda de
+   forma atómica. Todas las lecturas devuelven copias profundas para que la UI
+   y los hilos HTTP no compartan estructuras mutables.
+2. `sim_api.ServerManager` arranca, detiene y reconcilia un
+   `ThreadingHTTPServer` por proyecto. Cada petición lee el estado actual del
+   `Store`, por lo que los cambios de rutas, seguridad y memoria se aplican al
+   instante.
+3. `simapi.desktop_app.SimAPIWindow` construye la ventana, edita el estado a
+   través del `Store`, llama a `ServerManager.reconcile()` y lanza peticiones
+   HTTP con `urllib` desde el simulador.
+4. `sim_api.WebServer` y `EndpointRegistry` permiten levantar un servidor mock
+   desde cualquier script Python sin usar la interfaz gráfica.
 
 ---
 
@@ -175,6 +204,10 @@ inicial.
 - Creación y eliminación de proyectos con sus servidores.
 - Persistencia de tema y modo entre reinicios.
 - Capturas de los tres temas en claro y oscuro revisadas con PIL/ImageGrab.
+- Backend probado con `unittest`: CRUD, parámetros de ruta, Bearer Token,
+  cookie de rol, 404/405, CORS y servidor manual por registro.
+- Construcción del wheel (`sim_api-2.0.0-py3-none-any.whl`) e instalación en un
+  entorno virtual, incluyendo `defaults.json` y el comando `simapi`.
 
 ---
 
@@ -218,3 +251,49 @@ inicial.
   Clásico 95 se aplican de forma consistente en toda la ventana.
 - El resultado evita el aspecto de «UI genérica de IA»: no hay degradados
   llamativos, tarjetas redondeadas ni acentos neón.
+
+---
+
+## 10. Backend como biblioteca y empaquetado
+
+El motor HTTP vive en el paquete `sim_api` y no depende de Tkinter. Se puede
+usar para levantar servidores locales en scripts, pruebas o herramientas
+propias:
+
+```python
+from sim_api import EndpointRegistry, EndpointType, ResponseJson, WebServer
+
+registry = EndpointRegistry()
+registry.clear()
+registry.add_endpoint(
+    "hello",
+    EndpointType.GET,
+    ResponseJson('{"message": "Hello World!"}'),
+)
+
+server = WebServer(7777, registry=registry)
+server.start_background()  # o start_server() para bloquear
+print(server.url + "/hello")
+# ...
+server.stop_server()
+```
+
+Para el modelo completo de proyectos (rutas con parámetros, memoria, CORS,
+Bearer Token y roles) se usa `ServerManager` con cualquier objeto que cumpla
+`snapshot()`, `get_project(id)` y `mutate_project(id, callback)`; la clase
+`simapi.Store` ya lo cumple y es la que emplea la ventana de escritorio.
+
+Empaquetado:
+
+```bash
+python3 -m pip install build
+python3 -m build          # genera dist/*.whl y dist/*.tar.gz
+python3 -m pip install dist/sim_api-2.0.0-py3-none-any.whl
+simapi                    # interfaz de escritorio instalada
+```
+
+Pruebas del backend (sin entorno gráfico):
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```

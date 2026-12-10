@@ -1,6 +1,16 @@
 __pycache__/
 *.py[cod]
 *$py.class
+
+# Estado local de la aplicacion
 data/state.json
 data/*.bak
 data/*.tmp
+data/*.corrupt-*.json
+
+# Artefactos de empaquetado
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
