@@ -2273,15 +2273,21 @@ class SimAPIWindow:
     def open_data_dir(self) -> None:
         path = self.store.data_file.parent
         try:
+            path.mkdir(parents=True, exist_ok=True)
             import subprocess
             import sys
             if sys.platform.startswith("win"):
                 import os
-                os.startfile(path)  # type: ignore[attr-defined]
+                os.startfile(str(path))  # type: ignore[attr-defined]
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", str(path)])
             else:
-                subprocess.Popen(["xdg-open", str(path)])
+                opener = "xdg-open"
+                try:
+                    subprocess.Popen([opener, str(path)])
+                except FileNotFoundError:
+                    # Entornos Linux mínimos sin xdg-utils.
+                    subprocess.Popen(["gio", "open", str(path)])
             self.set_status(T("Carpeta de datos: {path}", path=path))
         except Exception as exc:  # noqa: BLE001
             messagebox.showinfo(T("Carpeta de datos"), f"{path}\n\n{exc}", parent=self.root)

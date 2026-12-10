@@ -17,8 +17,8 @@ ventana nativa construida con **Tkinter** y la biblioteca estándar de Python.
 Requisitos:
 
 - **Python 3.10 o superior**.
-- **Tkinter** (suele venir con Python; en Debian/Ubuntu: `sudo apt install python3-tk`).
-- Un servidor gráfico X11 o XWayland (entorno de escritorio habitual).
+- **Tkinter** (suele venir con Python; en Debian/Ubuntu: `sudo apt install python3-tk`; en Windows/macOS normalmente ya viene incluido).
+- Entorno de escritorio (Windows, macOS o Linux con servidor gráfico).
 
 No hace falta `pip install`, Node ni Tailwind. El proyecto no tiene
 dependencias externas.
@@ -34,17 +34,27 @@ o directamente:
 python3 app.py
 ```
 
+En Windows también funciona:
+
+```powershell
+python app.py
+```
+
 También se puede instalar como paquete de Python y ejecutar desde cualquier
 carpeta:
 
 ```bash
-python3 -m pip install .
+python -m pip install .
 simapi
 ```
 
-El comando instalado guarda el estado en la carpeta de datos del usuario
-(`~/.local/share/simapi` en Linux). En el repositorio se sigue usando
+El comando instalado guarda el estado en la carpeta de datos del usuario según
+el sistema (`%APPDATA%\simapi` en Windows, `~/Library/Application Support/simapi`
+en macOS, `~/.local/share/simapi` en Linux). En el repositorio se sigue usando
 `data/state.json`; `SIMAPI_DATA_DIR` permite elegir otra carpeta.
+
+Si se configura por error una ruta de datos de otro sistema (por ejemplo una ruta
+Linux en Windows), SimAPI la detecta y usa automáticamente una carpeta local segura.
 
 Se abre la ventana de SimAPI. Al arrancar se levantan los servidores simulados
 de los proyectos que tengan `serverActive: true`:

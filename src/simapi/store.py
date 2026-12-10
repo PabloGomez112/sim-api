@@ -437,11 +437,21 @@ class Store:
         payload = json.dumps(self._state, ensure_ascii=False, indent=2)
         tmp = self.data_file.with_suffix(".tmp")
         try:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
             tmp.write_text(payload, encoding="utf-8")
             os.replace(tmp, self.data_file)
         except OSError:
-            # Si no se puede persistir, la app sigue operando en memoria.
+            # En Windows un antivirus o bloqueo puntual puede impedir el reemplazo
+            # atomico. Se intenta una escritura directa para no perder el estado.
             try:
-                tmp.unlink(missing_ok=True)
+                self.data_file.write_text(payload, encoding="utf-8")
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
             except OSError:
-                pass
+                # Si no se puede persistir, la app sigue operando en memoria.
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
