@@ -428,6 +428,10 @@ class SimAPIWindow:
         menu.add_command(label="Nuevo proyecto...", accelerator="Ctrl+N", command=self.new_project)
         menu.add_command(label="Importar proyecto (.simap)...", accelerator="Ctrl+O", command=self.import_project)
         menu.add_separator()
+        menu.add_command(label="Guardar proyecto ahora", accelerator="Ctrl+G", command=self.save_project_now)
+        menu.add_command(label="Guardar copia en historial...", command=self.save_project_checkpoint)
+        menu.add_command(label="Restaurar version anterior...", command=self.restore_previous_state)
+        menu.add_separator()
         menu.add_command(label="Exportar proyecto actual...", command=lambda: self.export_project(False))
         menu.add_command(label="Exportar espacio de trabajo...", accelerator="Ctrl+S", command=lambda: self.export_project(True))
         menu.add_separator()
@@ -1647,6 +1651,7 @@ class SimAPIWindow:
 
         self.store.mutate_project(project_id, mutate)
         self.state = self.store.snapshot()
+        self._check_save_error()
         self.set_status(T("Registro actualizado."))
         self._refresh_all()
 
@@ -1664,6 +1669,7 @@ class SimAPIWindow:
 
         index = self.store.mutate_project(project_id, mutate)
         self.state = self.store.snapshot()
+        self._check_save_error()
         self.set_status(T("Registro añadido a la memoria."))
         self._refresh_all()
         tree = getattr(self, "record_tree", None)
@@ -1687,6 +1693,7 @@ class SimAPIWindow:
 
         self.store.mutate_project(project_id, mutate)
         self.state = self.store.snapshot()
+        self._check_save_error()
         self.set_status(T("Registro eliminado."))
         self._refresh_all()
 
@@ -1704,6 +1711,7 @@ class SimAPIWindow:
 
         self.store.mutate_project(project_id, mutate)
         self.state = self.store.snapshot()
+        self._check_save_error()
         self.set_status(T("Entidad vaciada."))
         self._refresh_all()
 
@@ -1717,6 +1725,7 @@ class SimAPIWindow:
             return
         self.store.reset_memory(project["id"])
         self.state = self.store.snapshot()
+        self._check_save_error()
         self.set_status(T("Memoria restaurada a los valores de ejemplo."))
         self._refresh_all()
 
@@ -1795,6 +1804,12 @@ class SimAPIWindow:
 
         self.label(self.right, "RESPUESTA DEL SERVIDOR", fg=p["muted"], bg=p["panel"],
                    font=(self.sans, 8, "bold")).pack(fill="x", padx=14, pady=(12, 3))
+        if self.last_sim_elapsed is None:
+            self.last_sim_meta = T("Tiempo: — ms | Origen: local")
+        else:
+            self.last_sim_meta = T("Tiempo: {ms} ms | Origen: mock-python", ms=self.last_sim_elapsed)
+        if self.last_sim_had_error:
+            self.last_sim_status = T("Sin conexion")
         self.sim_status_label = tk.Label(self.right, text=self.last_sim_status, bg=p["panel"],
                                          fg=p["accent"], font=self.font_bold, anchor="w", padx=14)
         self.sim_status_label.pack(fill="x")
@@ -1910,6 +1925,8 @@ class SimAPIWindow:
             self.last_sim_status = f"{status} {self._status_label(status)}"
             self.last_sim_ok = 200 <= status < 300
         self.last_sim_text = text
+        self.last_sim_elapsed = elapsed
+        self.last_sim_had_error = bool(error)
         self.last_sim_meta = T("Tiempo: {ms} ms | Origen: mock-python", ms=elapsed)
         self.sim_status_label.configure(text=self.last_sim_status,
                                         fg=self.c("ok") if self.last_sim_ok and not error else self.c("warn"))
@@ -1993,6 +2010,92 @@ class SimAPIWindow:
         self.state = self.store.replace(self.state)
         self.manager.reconcile()
         self._runtime = self.manager.status()
+        self._check_save_error()
+        self.last_saved = time.strftime("%H:%M:%S")
+
+    def _check_save_error(self) -> bool:
+        if not self.store.last_error:
+            return False
+        messagebox.showerror(
+            T("No se pudo guardar el proyecto"),
+            T("El cambio se aplico en memoria, pero no se pudo escribir en disco:\n{error}",
+              error=self.store.last_error),
+            parent=self.root,
+        )
+        self.set_status(T("Error al guardar: {error}", error=self.store.last_error))
+        return True
+
+    def save_project_now(self) -> None:
+        self.state["theme"] = self.theme_name
+        self.state["mode"] = self.mode
+        self.state["language"] = self.language
+        self.state = self.store.replace(self.state)
+        self.manager.reconcile()
+        if self.store.last_error:
+            messagebox.showerror(
+                T("No se pudo guardar el proyecto"),
+                T("No se pudo escribir en disco:\n{error}", error=self.store.last_error),
+                parent=self.root,
+            )
+            self.set_status(T("Error al guardar: {error}", error=self.store.last_error))
+            return
+        self.set_status(T("Proyecto guardado en {path}", path=self.store.data_file))
+        messagebox.showinfo(
+            T("Proyecto guardado"),
+            T("El proyecto se guardo correctamente en:\n{path}\n\nTambien se conservo la version anterior.",
+              path=self.store.data_file),
+            parent=self.root,
+        )
+
+    def save_project_checkpoint(self) -> None:
+        target = self.store.save_checkpoint(self.current_project()["name"])
+        if target is None:
+            messagebox.showerror(
+                T("No se pudo guardar la copia"),
+                T("No se pudo crear la copia en el historial:\n{error}",
+                  error=self.store.last_error or ""),
+                parent=self.root,
+            )
+            return
+        self.set_status(T("Copia guardada en {path}", path=target))
+        messagebox.showinfo(
+            T("Copia guardada"),
+            T("Se creo una copia del proyecto en:\n{path}", path=target),
+            parent=self.root,
+        )
+
+    def restore_previous_state(self) -> None:
+        if not self.store.backup_file.exists():
+            messagebox.showinfo(
+                T("Sin version anterior"),
+                T("Todavia no hay una version anterior guardada."),
+                parent=self.root,
+            )
+            return
+        if not messagebox.askyesno(
+            T("Restaurar version anterior"),
+            T("Se reemplazara el estado actual por la ultima version guardada.\n"
+              "El estado actual se conservara en la carpeta de historial.\n\n¿Continuar?"),
+            parent=self.root,
+        ):
+            return
+        snapshot, error = self.store.restore_previous()
+        if error or snapshot is None:
+            messagebox.showerror(
+                T("No se pudo restaurar"),
+                error or T("No se pudo leer la version anterior."),
+                parent=self.root,
+            )
+            return
+        self.state = self.store.snapshot()
+        self.theme_name = self.state.get("theme", "swiss")
+        self.mode = self.state.get("mode", "light")
+        self.language = self.state.get("language", "es")
+        set_language(self.language)
+        self.selected_entity_id = ""
+        self.manager.reconcile()
+        self._refresh_all()
+        self.set_status(T("Version anterior restaurada."))
 
     def set_status(self, message: str) -> None:
         self._status_message = message
@@ -2025,6 +2128,7 @@ class SimAPIWindow:
         set_language(language)
         self.state["language"] = language
         self.state = self.store.replace(self.state)
+        self._check_save_error()
         self._build_all()
         self.set_status(T("Idioma de la interfaz: {name}.", name="Español" if language == "es" else "English"))
 
@@ -2036,6 +2140,7 @@ class SimAPIWindow:
         self.state["mode"] = self.mode
         self.state["language"] = self.language
         self.state = self.store.replace(self.state)
+        self._check_save_error()
 
     def _on_project_change(self, _event=None) -> None:
         index = self.project_combo.current()
@@ -2122,14 +2227,15 @@ class SimAPIWindow:
     def import_project(self) -> None:
         path = filedialog.askopenfilename(
             title=T("Importar proyecto SimAPI"),
+            parent=self.root,
             filetypes=[(T("Proyecto SimAPI"), "*.simap"), ("JSON", "*.json"), (T("Todos"), "*.*")],
         )
         if not path:
             return
         try:
             payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            messagebox.showerror(T("No se pudo importar"), str(exc), parent=self.root)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(T("No se pudo importar"), f"{type(exc).__name__}: {exc}", parent=self.root)
             return
         if isinstance(payload, dict):
             incoming = payload.get("projects") if isinstance(payload.get("projects"), list) else [payload]
@@ -2172,6 +2278,7 @@ class SimAPIWindow:
             default_name = f"{self.current_project()['name'].lower().replace(' ', '_')}.simap"
         path = filedialog.asksaveasfilename(
             title=T("Exportar proyecto SimAPI"),
+            parent=self.root,
             defaultextension=".simap",
             initialfile=default_name,
             filetypes=[(T("Proyecto SimAPI"), "*.simap"), ("JSON", "*.json")],
@@ -2180,8 +2287,8 @@ class SimAPIWindow:
             return
         try:
             Path(path).write_text(pretty_json(payload), encoding="utf-8")
-        except OSError as exc:
-            messagebox.showerror(T("No se pudo exportar"), str(exc), parent=self.root)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(T("No se pudo exportar"), f"{type(exc).__name__}: {exc}", parent=self.root)
             return
         self.set_status(T("Exportado en {path}", path=path))
 
@@ -2325,6 +2432,7 @@ class SimAPIWindow:
     def _bind_shortcuts(self) -> None:
         self.root.bind("<Control-n>", lambda e: self.new_project())
         self.root.bind("<Control-o>", lambda e: self.import_project())
+        self.root.bind("<Control-g>", lambda e: self.save_project_now())
         self.root.bind("<Control-s>", lambda e: self.export_project(True))
         self.root.bind("<Control-q>", lambda e: self.close())
         self.root.bind("<Control-b>", lambda e: self.toggle_simulator())

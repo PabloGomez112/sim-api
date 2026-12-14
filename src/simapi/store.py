@@ -46,6 +46,18 @@ def _as_list(value: Any) -> list:
     return value if isinstance(value, list) else []
 
 
+def _state_fingerprint(raw: str) -> dict | None:
+    """Devuelve el estado sin la marca de tiempo para comparar escrituras."""
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    data.pop("saved_at", None)
+    return data
+
+
 def _as_bool(value: Any, default: bool = False) -> bool:
     if isinstance(value, bool):
         return value
@@ -308,7 +320,10 @@ class Store:
         self._lock = threading.RLock()
         self.data_dir = Path(data_dir)
         self.data_file = self.data_dir / "state.json"
+        self.backup_file = self.data_dir / "state.anterior.json"
+        self.history_dir = self.data_dir / "historial"
         self.defaults_path = Path(defaults_path) if defaults_path else Path(__file__).with_name("defaults.json")
+        self.last_error: str | None = None
         self._defaults_state = self._load_defaults()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._state = self._load_state()
@@ -435,13 +450,76 @@ class Store:
     def _persist_locked(self) -> None:
         self._state["saved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         payload = json.dumps(self._state, ensure_ascii=False, indent=2)
+        # Conserva la version anterior antes de sobrescribir, pero solo si el
+        # contenido cambio de verdad: las escrituras repetidas de la UI (misma
+        # configuracion, distinta marca de tiempo) no deben pisar el respaldo.
+        try:
+            if self.data_file.exists():
+                current = self.data_file.read_text(encoding="utf-8")
+                current_fp = _state_fingerprint(current)
+                new_fp = _state_fingerprint(payload)
+                if current_fp is not None and current_fp == new_fp:
+                    self.last_error = None
+                    return
+                self.backup_file.write_text(current, encoding="utf-8")
+        except OSError:
+            pass
         tmp = self.data_file.with_suffix(".tmp")
         try:
             tmp.write_text(payload, encoding="utf-8")
             os.replace(tmp, self.data_file)
-        except OSError:
-            # Si no se puede persistir, la app sigue operando en memoria.
+            self.last_error = None
+        except OSError as exc:
+            # La app sigue operando en memoria, pero el error se expone a la UI.
+            self.last_error = f"{type(exc).__name__}: {exc}"
             try:
                 tmp.unlink(missing_ok=True)
             except OSError:
                 pass
+
+    def save_checkpoint(self, label: str = "") -> Path | None:
+        """Guarda una copia con marca de tiempo en data/historial/."""
+        with self._lock:
+            try:
+                self.history_dir.mkdir(parents=True, exist_ok=True)
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                clean = re.sub(r"[^A-Za-z0-9_.-]", "-", label.strip())[:40]
+                name = f"state-{stamp}{('-'+clean) if clean else ''}.json"
+                target = self.history_dir / name
+                target.write_text(json.dumps(self._state, ensure_ascii=False, indent=2), encoding="utf-8")
+                return target
+            except OSError as exc:
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                return None
+
+    def restore_previous(self) -> tuple[dict | None, str | None]:
+        """Restaura state.anterior.json conservando el estado actual en historial."""
+        with self._lock:
+            if not self.backup_file.exists():
+                return None, "No hay una version anterior guardada."
+            try:
+                raw = json.loads(self.backup_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                return None, f"{type(exc).__name__}: {exc}"
+            # Respalda el estado actual antes de volver atras.
+            try:
+                self.history_dir.mkdir(parents=True, exist_ok=True)
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                (self.history_dir / f"state-antes-de-restaurar-{stamp}.json").write_text(
+                    json.dumps(self._state, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            except OSError:
+                pass
+            normalized = normalize_state(raw, self._defaults_state)
+            self._state = normalized
+            # Escribe el estado restaurado sin volver a copiar el backup encima.
+            self._state["saved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            try:
+                self.data_file.write_text(
+                    json.dumps(self._state, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                self.last_error = None
+            except OSError as exc:
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                return None, self.last_error
+            return copy.deepcopy(self._state), None

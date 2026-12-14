@@ -62,6 +62,34 @@ EN: dict[str, str] = {
     "English": "English",
     "Nuevo proyecto": "New project",
     "Eliminar proyecto": "Delete project",
+    "Guardar proyecto ahora": "Save project now",
+    "Guardar copia en historial...": "Save copy to history...",
+    "Restaurar version anterior...": "Restore previous version...",
+    "No se pudo guardar el proyecto": "Could not save the project",
+    "El cambio se aplico en memoria, pero no se pudo escribir en disco:\n{error}":
+        "The change was applied in memory, but it could not be written to disk:\n{error}",
+    "Error al guardar: {error}": "Error while saving: {error}",
+    "Proyecto guardado en {path}": "Project saved to {path}",
+    "Proyecto guardado": "Project saved",
+    "El proyecto se guardo correctamente en:\n{path}\n\nTambien se conservo la version anterior.":
+        "The project was saved successfully to:\n{path}\n\nThe previous version was also preserved.",
+    "No se pudo guardar la copia": "Could not save the copy",
+    "No se pudo crear la copia en el historial:\n{error}":
+        "Could not create the copy in history:\n{error}",
+    "Copia guardada en {path}": "Copy saved to {path}",
+    "Copia guardada": "Copy saved",
+    "Se creo una copia del proyecto en:\n{path}":
+        "A copy of the project was created at:\n{path}",
+    "Sin version anterior": "No previous version",
+    "Todavia no hay una version anterior guardada.":
+        "There is no previous version saved yet.",
+    "Restaurar version anterior": "Restore previous version",
+    "Se reemplazara el estado actual por la ultima version guardada.\nEl estado actual se conservara en la carpeta de historial.\n\n¿Continuar?":
+        "The current state will be replaced by the last saved version.\nThe current state will be kept in the history folder.\n\nContinue?",
+    "No se pudo restaurar": "Could not restore",
+    "No se pudo leer la version anterior.": "Could not read the previous version.",
+    "Version anterior restaurada.": "Previous version restored.",
+    "No se pudo escribir en disco:\n{error}": "Could not write to disk:\n{error}",
     "Proyecto": "Project",
     "Eliminar ruta": "Delete route",
     "Eliminar entidad": "Delete entity",
@@ -132,6 +160,7 @@ EN: dict[str, str] = {
     "localhost:{port}": "localhost:{port}",
     "{n} registros en total": "{n} records in total",
     "{name}   ·   {n} campos": "{name}   ·   {n} fields",
+    "{name}  ·  {n} campos": "{name}  ·  {n} fields",
     "{name}   ·   {n} registros": "{name}   ·   {n} records",
 
     # -- editor de endpoints ---------------------------------------------

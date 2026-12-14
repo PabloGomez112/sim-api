@@ -90,6 +90,24 @@ curl http://127.0.0.1:8080/usuarios \
 - Panel derecho **Simulador HTTP en vivo**, que se puede ocultar y restaurar.
 - Selector de proyecto, indicador de servidor y puerto en la cabecera.
 - Diálogos propios para crear proyectos y cambiar puertos, con validación.
+- Interfaz en **español e inglés**, con selector `ES`/`EN` en la cabecera,
+  submenú **Configuración → Idioma / Language** y opción en el asistente inicial.
+
+### Guardado y versiones
+
+- Los cambios se guardan automáticamente en `data/state.json`.
+- **Archivo → Guardar proyecto ahora** (`Ctrl+G`) fuerza el guardado y avisa si
+  el disco no permite escribir.
+- Antes de sobrescribir, se conserva el estado previo en
+  `data/state.anterior.json`.
+- **Archivo → Guardar copia en historial...** crea una copia con fecha en
+  `data/historial/`.
+- **Archivo → Restaurar versión anterior...** vuelve al último estado guardado y
+  conserva el actual en `data/historial/`.
+- Si el guardado falla (permisos, disco lleno), la aplicación muestra el error
+  en lugar de fallar en silencio.
+- **Exportar proyecto actual** y **Exportar espacio de trabajo** abren el
+  diálogo sobre la ventana principal y notifican cualquier error de escritura.
 
 ### Backend funcional
 
@@ -99,6 +117,7 @@ curl http://127.0.0.1:8080/usuarios \
 - CORS, `Authorization: Bearer` y rol simulado por cookie.
 - Memoria en vivo con CRUD y restauración de datos de ejemplo.
 - Persistencia en `data/state.json` con escritura atómica.
+- Copia automática del estado anterior y carpeta `data/historial/`.
 - Importación/exportación de proyectos en `.simap` (JSON).
 - Detección de puertos ocupados y reconciliación de servidores al cambiar la
   configuración.
@@ -112,6 +131,7 @@ curl http://127.0.0.1:8080/usuarios \
 |-------|--------|
 | `Ctrl+N` | Nuevo proyecto |
 | `Ctrl+O` | Importar proyecto `.simap` |
+| `Ctrl+G` | Guardar proyecto ahora |
 | `Ctrl+S` | Exportar espacio de trabajo |
 | `Ctrl+1` | Rutas y endpoints |
 | `Ctrl+2` | Entidades y esquemas |
@@ -132,7 +152,9 @@ SIMAPI/
 ├── pyproject.toml            # empaquetado e instalación con pip
 ├── README.md
 ├── data/
-│   └── state.json            # estado persistido (modo repositorio)
+│   ├── state.json            # estado persistido (modo repositorio)
+│   ├── state.anterior.json   # copia del estado previo
+│   └── historial/            # copias con fecha (se crea al usarlas)
 ├── docs/
 │   └── captura.png           # captura de referencia
 ├── src/
@@ -202,7 +224,11 @@ inicial.
 - Cambio de política de seguridad y de token global.
 - Parada/arranque del servidor y cambio de puerto con reconciliación real.
 - Creación y eliminación de proyectos con sus servidores.
-- Persistencia de tema y modo entre reinicios.
+- Persistencia de tema, modo e idioma entre reinicios.
+- Guardado manual, copia en historial y restauración de la versión anterior.
+- Exportación e importación `.simap` verificadas con datos reales.
+- Cambio de idioma español/inglés en todas las pestañas y en el simulador.
+- Detección de error de escritura en disco mostrada al usuario.
 - Capturas de los tres temas en claro y oscuro revisadas con PIL/ImageGrab.
 - Backend probado con `unittest`: CRUD, parámetros de ruta, Bearer Token,
   cookie de rol, 404/405, CORS y servidor manual por registro.
