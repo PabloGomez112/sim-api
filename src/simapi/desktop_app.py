@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import socket
 import threading
 import time
@@ -25,8 +26,18 @@ from typing import Any
 
 from sim_api.server import ServerManager
 
+from .export import build_document, document_to_json, document_to_markdown, format_for_path
 from .i18n import T, set_language
-from .store import FIELD_TYPES, HTTP_METHODS, STATUS_CODES, Store, sample_object
+from .store import (
+    FIELD_TYPES,
+    HTTP_METHODS,
+    STATUS_CODES,
+    Store,
+    empty_project_payload,
+    is_pristine_draft,
+    load_example_projects,
+    sample_object,
+)
 
 APP_NAME = "SimAPI"
 VERSION = "2.0.0"
@@ -387,13 +398,19 @@ class SimAPIWindow:
         spacer = tk.Frame(bar, bg=p["header"])
         spacer.pack(side="left", fill="both", expand=True)
 
-        project = self.current_project()
-        self.project_var = tk.StringVar(value=project["name"])
-        self.project_combo = ttk.Combobox(bar, textvariable=self.project_var, state="readonly",
-                                          width=24, font=self.font_base)
-        self.project_combo["values"] = [pr["name"] for pr in self.state["projects"]]
-        self.project_combo.pack(side="left", padx=(8, 6), pady=6)
-        self.project_combo.bind("<<ComboboxSelected>>", self._on_project_change)
+        self.recent_button = tk.Menubutton(
+            bar, text=T("Abrir recientes"), bg=p["header"], fg=p["header_text"],
+            activebackground=p["accent"], activeforeground=p["accent_text"],
+            relief="flat", bd=0, padx=11, pady=8, font=self.font_base,
+            cursor="hand2",
+        )
+        self.recent_menu = tk.Menu(
+            self.recent_button, tearoff=0, bg=p["panel"], fg=p["text"],
+            activebackground=p["accent"], activeforeground=p["accent_text"],
+            font=self.font_base, bd=1, relief="solid",
+        )
+        self.recent_button.configure(menu=self.recent_menu)
+        self.recent_button.pack(side="left", padx=(8, 6), pady=6)
 
         self.port_label = tk.Label(bar, text="", bg=p["panel2"], fg=p["text"],
                                    font=self.font_small, padx=9, pady=5)
@@ -401,7 +418,25 @@ class SimAPIWindow:
 
         self.server_pill = tk.Label(bar, text="", bg=p["accent_soft"], fg=p["accent"],
                                     font=self.font_small, padx=9, pady=5)
-        self.server_pill.pack(side="left", padx=(0, 8))
+        self.server_pill.pack(side="left", padx=(0, 6))
+
+        self.start_server_button = self.button(
+            bar, "Correr servidor", self.start_server, kind="ghost", small=True
+        )
+        self.start_server_button.configure(
+            bg=p["header"], fg=p["header_text"],
+            activebackground=p["accent"], activeforeground=p["accent_text"],
+        )
+        self.start_server_button.pack(side="left", padx=(0, 4), pady=6)
+
+        self.stop_server_button = self.button(
+            bar, "Detener servidor", self.stop_server, kind="ghost", small=True
+        )
+        self.stop_server_button.configure(
+            bg=p["header"], fg=p["header_text"],
+            activebackground=p["accent"], activeforeground=p["accent_text"],
+        )
+        self.stop_server_button.pack(side="left", padx=(0, 8), pady=6)
 
         mode_text = "Modo Oscuro" if self.mode == "dark" else "Modo Claro"
         mode_btn = self.button(bar, mode_text, self.toggle_mode, kind="ghost", small=True)
@@ -426,7 +461,9 @@ class SimAPIWindow:
 
     def _menu_archivo(self, menu: tk.Menu) -> None:
         menu.add_command(label="Nuevo proyecto...", accelerator="Ctrl+N", command=self.new_project)
+        menu.add_command(label="Nuevo proyecto vacío", accelerator="Ctrl+Shift+N", command=self.new_empty_project)
         menu.add_command(label="Importar proyecto (.simap)...", accelerator="Ctrl+O", command=self.import_project)
+        menu.add_command(label="Cargar proyectos de ejemplo...", command=self.load_examples)
         menu.add_separator()
         menu.add_command(label="Guardar proyecto ahora", accelerator="Ctrl+G", command=self.save_project_now)
         menu.add_command(label="Guardar copia en historial...", command=self.save_project_checkpoint)
@@ -434,6 +471,8 @@ class SimAPIWindow:
         menu.add_separator()
         menu.add_command(label="Exportar proyecto actual...", command=lambda: self.export_project(False))
         menu.add_command(label="Exportar espacio de trabajo...", accelerator="Ctrl+S", command=lambda: self.export_project(True))
+        menu.add_command(label="Exportar documentacion del proyecto (JSON/Markdown)...",
+                         accelerator="Ctrl+E", command=self.export_project_document)
         menu.add_separator()
         menu.add_command(label="Eliminar proyecto actual...", command=self.delete_project)
         menu.add_separator()
@@ -471,7 +510,8 @@ class SimAPIWindow:
                                       command=lambda c=code: self.set_language(c))
         menu.add_cascade(label="Idioma / Language", menu=language_menu)
         menu.add_separator()
-        menu.add_command(label="Iniciar o detener servidor", command=self.toggle_server)
+        menu.add_command(label="Correr servidor", command=self.start_server)
+        menu.add_command(label="Detener servidor", command=self.stop_server)
         menu.add_command(label="Cambiar puerto del proyecto...", command=self.change_port)
         menu.add_separator()
         menu.add_command(label="Restaurar estado de fabrica...", command=self.reset_state)
@@ -698,16 +738,32 @@ class SimAPIWindow:
         self._refresh_left()
         self._refresh_center()
 
+    def _project_label(self, project: dict) -> str:
+        return T(project["name"]) if project.get("isDraft") else project["name"]
+
+    def _refresh_recent_menu(self) -> None:
+        if not hasattr(self, "recent_menu"):
+            return
+        menu = self.recent_menu
+        menu.delete(0, "end")
+        recents = self.state.get("recentProjects") or []
+        if not recents:
+            menu.add_command(label=T("No hay proyectos recientes"), state="disabled")
+            return
+        for project in recents:
+            menu.add_command(
+                label=self._project_label(project),
+                command=lambda pid=project["id"]: self.open_recent(pid),
+            )
+
     def _refresh_all(self) -> None:
         if self._rebuilding:
             return
         project = self.current_project()
-        self.project_var.set(project["name"])
-        if hasattr(self, "project_combo"):
-            self.project_combo["values"] = [p["name"] for p in self.state["projects"]]
+        self._refresh_recent_menu()
         self.port_label.configure(text=f"localhost:{project['port']}")
         self._update_server_pill()
-        self.status_right.configure(text=f"Python · {project['name']} · {project['port']}")
+        self.status_right.configure(text=f"Python · {self._project_label(project)} · {project['port']}")
         if hasattr(self, "sim_token_var"):
             self.sim_token_var.set(project["security"]["bearerToken"])
         self._refresh_left()
@@ -1641,6 +1697,7 @@ class SimAPIWindow:
         if not isinstance(record, dict):
             messagebox.showwarning(T("Registro invalido"), T("El registro debe ser un objeto JSON."), parent=self.root)
             return
+        self._save_named_draft()
         project_id = self.current_project()["id"]
         entity_id = entity["id"]
 
@@ -1659,6 +1716,7 @@ class SimAPIWindow:
         entity = self.current_entity()
         if entity is None:
             return
+        self._save_named_draft()
         project_id = self.current_project()["id"]
         entity_id = entity["id"]
 
@@ -1683,6 +1741,7 @@ class SimAPIWindow:
         if entity is None or index is None:
             self.set_status(T("Selecciona un registro para eliminarlo."))
             return
+        self._save_named_draft()
         project_id = self.current_project()["id"]
         entity_id = entity["id"]
 
@@ -1703,6 +1762,7 @@ class SimAPIWindow:
             return
         if not messagebox.askyesno(T("Vaciar entidad"), T("¿Vaciar todos los registros de «{name}»?", name=entity['name']), parent=self.root):
             return
+        self._save_named_draft()
         project_id = self.current_project()["id"]
         entity_id = entity["id"]
 
@@ -1723,6 +1783,7 @@ class SimAPIWindow:
             parent=self.root,
         ):
             return
+        self._save_named_draft()
         self.store.reset_memory(project["id"])
         self.state = self.store.snapshot()
         self._check_save_error()
@@ -2006,7 +2067,46 @@ class SimAPIWindow:
             return project["entities"][0]
         return None
 
-    def _commit(self) -> None:
+    def _ensure_draft_named(self) -> bool:
+        """Pide un nombre cuando se guarda por primera vez el proyecto vacio."""
+        project = self.current_project()
+        if not project.get("isDraft"):
+            return False
+        name = self.ask_text(
+            T("Guardar proyecto"),
+            T("El proyecto vacío necesita un nombre para guardarse:"),
+            "",
+        )
+        if name is None:
+            return False
+        name = name.strip()
+        if not name:
+            messagebox.showwarning(T("Nombre vacio"), T("El proyecto necesita un nombre."), parent=self.root)
+            return False
+        existing = {
+            p["name"].strip().casefold()
+            for p in list(self.state["projects"]) + list(self.state.get("recentProjects") or [])
+            if p["id"] != project["id"]
+        }
+        if name.casefold() in existing:
+            messagebox.showwarning(
+                T("Nombre duplicado"),
+                T("Ya existe un proyecto con ese nombre."),
+                parent=self.root,
+            )
+            return False
+        project["name"] = name
+        project["isDraft"] = False
+        return True
+
+    def _save_named_draft(self) -> None:
+        if self._ensure_draft_named():
+            self.state = self.store.replace(self.state)
+            self._check_save_error()
+
+    def _commit(self, ensure_named: bool = True) -> None:
+        if ensure_named:
+            self._ensure_draft_named()
         self.state = self.store.replace(self.state)
         self.manager.reconcile()
         self._runtime = self.manager.status()
@@ -2026,6 +2126,7 @@ class SimAPIWindow:
         return True
 
     def save_project_now(self) -> None:
+        self._ensure_draft_named()
         self.state["theme"] = self.theme_name
         self.state["mode"] = self.mode
         self.state["language"] = self.language
@@ -2039,6 +2140,7 @@ class SimAPIWindow:
             )
             self.set_status(T("Error al guardar: {error}", error=self.store.last_error))
             return
+        self._refresh_all()
         self.set_status(T("Proyecto guardado en {path}", path=self.store.data_file))
         messagebox.showinfo(
             T("Proyecto guardado"),
@@ -2142,24 +2244,29 @@ class SimAPIWindow:
         self.state = self.store.replace(self.state)
         self._check_save_error()
 
-    def _on_project_change(self, _event=None) -> None:
-        index = self.project_combo.current()
-        if index < 0:
+    def open_recent(self, project_id: str) -> None:
+        if not any(
+            p["id"] == project_id for p in self.state.get("recentProjects") or []
+        ):
             return
-        project = self.state["projects"][index]
-        self.state = self.store.set_active(project["id"])
-        self.state = self.store.snapshot()
+        self.state = self.store.open_recent(project_id)
+        self.manager.reconcile()
+        self._runtime = self.manager.status()
+        self._check_save_error()
         self.selected_entity_id = (self.current_project()["entities"][0]["id"]
                                     if self.current_project()["entities"] else "")
         self.method_verb = "GET"
         self._refresh_all()
+        self.set_status(T("Proyecto abierto: {name}.", name=self.current_project()["name"]))
 
     def new_project(self) -> None:
         default_port = self._next_free_port()
+        real_projects = [p for p in self.state["projects"] if not is_pristine_draft(p)]
+        all_projects = real_projects + list(self.state.get("recentProjects") or [])
         data = self.form_dialog(
             T("Nuevo proyecto"),
             T("Crea un espacio de trabajo con su propio puerto y servidor simulado."),
-            [(T("Nombre del proyecto"), T("Proyecto") + " " + str(len(self.state["projects"]) + 1)),
+            [(T("Nombre del proyecto"), T("Proyecto") + " " + str(len(all_projects) + 1)),
              (T("Puerto del mock"), str(default_port))],
         )
         if not data:
@@ -2167,6 +2274,14 @@ class SimAPIWindow:
         name = data[0].strip()
         if not name:
             messagebox.showwarning(T("Nombre vacio"), T("El proyecto necesita un nombre."), parent=self.root)
+            return
+        used_projects = [p for p in self.state["projects"] if not is_pristine_draft(p)]
+        if any(p["name"].strip().casefold() == name.casefold() for p in all_projects):
+            messagebox.showwarning(
+                T("Nombre duplicado"),
+                T("Ya existe un proyecto con ese nombre."),
+                parent=self.root,
+            )
             return
         try:
             port = int(data[1])
@@ -2176,30 +2291,21 @@ class SimAPIWindow:
         if not 1024 <= port <= 65535:
             messagebox.showwarning(T("Puerto invalido"), T("Usa un puerto entre 1024 y 65535."), parent=self.root)
             return
-        if any(p["port"] == port for p in self.state["projects"]):
+        if any(p["port"] == port for p in all_projects):
             messagebox.showwarning(T("Puerto ocupado"), T("El puerto {port} ya lo usa otro proyecto.", port=port), parent=self.root)
             return
         if not port_is_free(self.host, port):
             messagebox.showwarning(T("Puerto ocupado"), T("El puerto {port} no esta libre en {host}.", port=port, host=self.host), parent=self.root)
             return
-        project = {
-            "id": f"proj-{uuid.uuid4().hex[:8]}",
-            "name": name,
-            "port": port,
-            "serverActive": True,
-            "groups": ["General"],
-            "collapsedGroups": {},
-            "security": {
-                "bearerToken": "simapi_token_2026",
-                "globalTokenEnforce": False,
-                "cookieName": "simapi_role",
-                "guestBehavior": "forbidden",
-            },
-            "entities": [],
-            "memory": {},
-            "endpoints": [],
-        }
-        self.state["projects"].append(project)
+        project = empty_project_payload(
+            port,
+            project_id=f"proj-{uuid.uuid4().hex[:8]}",
+            name=name,
+            is_draft=False,
+        )
+        # El estado normaliza la lista: el proyecto anterior pasa a recientes
+        # y solo el nuevo queda cargado en la sesion.
+        self.state["projects"] = used_projects + [project]
         self.state["activeProjectId"] = project["id"]
         self.state["selectedEndpointId"] = ""
         self._commit()
@@ -2208,18 +2314,57 @@ class SimAPIWindow:
         self._refresh_all()
         self.set_status(T("Proyecto «{name}» creado en el puerto {port}.", name=name, port=port))
 
+    def new_empty_project(self) -> None:
+        """Crea (o reutiliza) un proyecto vacio sin nombre, listo para editar."""
+        existing_draft = next(
+            (p for p in self.state["projects"] if is_pristine_draft(p)),
+            None,
+        )
+        if existing_draft is not None:
+            self.state = self.store.set_active(existing_draft["id"])
+            self.state = self.store.snapshot()
+            self.selected_entity_id = ""
+            self.method_verb = "GET"
+            self._refresh_all()
+            self.set_status(T("Proyecto vacío creado en el puerto {port}.", port=existing_draft["port"]))
+            return
+        used_projects = [p for p in self.state["projects"] if not is_pristine_draft(p)]
+        port = self._next_free_port()
+        project = empty_project_payload(
+            port,
+            project_id=f"proj-{uuid.uuid4().hex[:8]}",
+            is_draft=True,
+        )
+        existing_names = {
+            p["name"].strip().casefold()
+            for p in used_projects + list(self.state.get("recentProjects") or [])
+        }
+        if project["name"].strip().casefold() in existing_names:
+            base_name = project["name"]
+            suffix = 2
+            while f"{base_name} {suffix}".casefold() in existing_names:
+                suffix += 1
+            project["name"] = f"{base_name} {suffix}"
+        self.state["projects"] = used_projects + [project]
+        self.state["activeProjectId"] = project["id"]
+        self.state["selectedEndpointId"] = ""
+        self._commit(ensure_named=False)
+        self.state = self.store.snapshot()
+        self.selected_entity_id = ""
+        self._refresh_all()
+        self.set_status(T("Proyecto vacío creado en el puerto {port}.", port=port))
+
     def delete_project(self) -> None:
         project = self.current_project()
-        if len(self.state["projects"]) <= 1:
+        if not self.state.get("recentProjects") and is_pristine_draft(project):
             messagebox.showinfo(T("Proyecto unico"), T("No se puede eliminar el unico proyecto del espacio."), parent=self.root)
             return
         if not messagebox.askyesno(T("Eliminar proyecto"), T("¿Eliminar «{name}» y todas sus rutas?", name=project['name']), parent=self.root):
             return
-        self.state["projects"] = [p for p in self.state["projects"] if p["id"] != project["id"]]
-        self.state["activeProjectId"] = self.state["projects"][0]["id"]
-        self.state["selectedEndpointId"] = ""
-        self._commit()
-        self.state = self.store.snapshot()
+        self.state = self.store.delete_project(project["id"])
+        self.manager.reconcile()
+        self._runtime = self.manager.status()
+        self._check_save_error()
         self.selected_entity_id = ""
         self._refresh_all()
         self.set_status(T("Proyecto eliminado."))
@@ -2247,17 +2392,62 @@ class SimAPIWindow:
         if not incoming:
             messagebox.showwarning(T("Sin proyectos"), T("El archivo no contiene proyectos."), parent=self.root)
             return
-        self.state["projects"].extend(incoming)
-        self.state = self.store.replace(self.state)
-        self.state["activeProjectId"] = self.state["projects"][-len(incoming)]["id"]
-        self.state = self.store.replace(self.state)
+        snapshot, added, skipped = self.store.import_projects(incoming)
+        self.state = snapshot
         self.manager.reconcile()
-        project = self.current_project()
-        self.state = self.store.set_active(project["id"])
-        self.state = self.store.snapshot()
+        self._runtime = self.manager.status()
+        self._check_save_error()
+        if not added:
+            messagebox.showinfo(
+                T("Sin cambios"),
+                T("Los proyectos importados ya existen en el espacio de trabajo."),
+                parent=self.root,
+            )
+            self._refresh_all()
+            return
         self.selected_entity_id = ""
+        self.method_verb = "GET"
         self._refresh_all()
-        self.set_status(T("Proyecto importado: {name}.", name=project['name']))
+        if skipped:
+            self.set_status(T("Proyectos importados: {n}. Duplicados omitidos: {m}.",
+                              n=len(added), m=len(skipped)))
+        elif len(added) == 1:
+            self.set_status(T("Proyecto importado: {name}.", name=added[0]['name']))
+        else:
+            self.set_status(T("Proyectos importados: {n}.", n=len(added)))
+
+    def load_examples(self) -> None:
+        """Carga los proyectos de ejemplo ubicados en la carpeta /examples."""
+        directory = self.store.examples_dir
+        incoming = load_example_projects(directory)
+        if not incoming:
+            messagebox.showwarning(
+                T("Sin ejemplos"),
+                T("No se encontraron proyectos de ejemplo en {path}.", path=directory),
+                parent=self.root,
+            )
+            return
+        snapshot, added, skipped = self.store.import_projects(incoming)
+        self.state = snapshot
+        self.manager.reconcile()
+        self._runtime = self.manager.status()
+        self._check_save_error()
+        if not added:
+            messagebox.showinfo(
+                T("Sin cambios"),
+                T("Los proyectos de ejemplo ya estan cargados en el espacio de trabajo."),
+                parent=self.root,
+            )
+            self._refresh_all()
+            return
+        self.selected_entity_id = ""
+        self.method_verb = "GET"
+        self._refresh_all()
+        if skipped:
+            self.set_status(T("Ejemplos cargados: {n}. Duplicados omitidos: {m}.",
+                              n=len(added), m=len(skipped)))
+        else:
+            self.set_status(T("Ejemplos cargados: {n}.", n=len(added)))
 
     def export_project(self, all_projects: bool) -> None:
         if all_projects:
@@ -2265,7 +2455,8 @@ class SimAPIWindow:
                 "app": "SimAPI",
                 "version": VERSION,
                 "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "projects": self.state["projects"],
+                "projects": list(self.state["projects"])
+                + list(self.state.get("recentProjects") or []),
             }
             default_name = "simapi_espacio.simap"
         else:
@@ -2292,8 +2483,42 @@ class SimAPIWindow:
             return
         self.set_status(T("Exportado en {path}", path=path))
 
+    def export_project_document(self) -> None:
+        """Exporta solo el proyecto activo como documento JSON o Markdown."""
+        project = self.current_project()
+        document = build_document(
+            project,
+            host=self.host,
+            language=self.language,
+            app_version=VERSION,
+        )
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", project["name"].strip().lower()).strip("-")
+        path = filedialog.asksaveasfilename(
+            title=T("Exportar documentacion del proyecto"),
+            parent=self.root,
+            defaultextension=".json",
+            initialfile=f"{slug or 'proyecto'}.documentacion.json",
+            filetypes=[
+                (T("Documento JSON"), "*.json"),
+                (T("Documento Markdown"), "*.md"),
+                (T("Todos"), "*.*"),
+            ],
+        )
+        if not path:
+            return
+        try:
+            fmt = format_for_path(path)
+            text = document_to_markdown(document) if fmt == "markdown" else document_to_json(document)
+            Path(path).write_text(text, encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(T("No se pudo exportar"), f"{type(exc).__name__}: {exc}", parent=self.root)
+            return
+        self.set_status(T("Documentacion exportada en {path}", path=path))
+
     def _next_free_port(self) -> int:
-        used = {p["port"] for p in self.state["projects"]}
+        all_projects = [p for p in self.state["projects"] if not is_pristine_draft(p)]
+        all_projects += list(self.state.get("recentProjects") or [])
+        used = {p["port"] for p in all_projects}
         candidate = max(used) + 10 if used else 8080
         while candidate <= 65535:
             if candidate not in used and port_is_free(self.host, candidate):
@@ -2301,20 +2526,53 @@ class SimAPIWindow:
             candidate += 1
         return 8080
 
-    def toggle_server(self) -> None:
+    def start_server(self) -> None:
         project = self.current_project()
-        running = bool(self.manager.status().get(project["id"], {}).get("running"))
-        self.store.set_server_active(project["id"], not running)
-        self.state = self.store.snapshot()
+        if self.manager.is_running(project["id"]):
+            self._refresh_all()
+            return
+        self.state = self.store.set_server_active(project["id"], True)
         self.manager.reconcile()
         runtime = self.manager.status().get(project["id"], {})
         if runtime.get("error"):
+            self.state = self.store.set_server_active(project["id"], False)
+            self.manager.reconcile()
             messagebox.showerror(T("No se pudo iniciar el servidor"), runtime["error"], parent=self.root)
             self.set_status(runtime["error"])
         else:
-            state_word = T("iniciado") if not running else T("detenido")
-            self.set_status(T("Servidor {state} en el puerto {port}.", state=state_word, port=project['port']))
+            self.set_status(
+                T("Servidor {state} en el puerto {port}.",
+                  state=T("iniciado"), port=project["port"])
+            )
         self._refresh_all()
+
+    def run_server(self) -> None:
+        """Alias de ``start_server`` para el boton «Correr servidor»."""
+        self.start_server()
+
+    def stop_server(self) -> None:
+        project = self.current_project()
+        if not self.manager.is_running(project["id"]):
+            if project.get("serverActive"):
+                self.state = self.store.set_server_active(project["id"], False)
+            self.set_status(T("El servidor ya esta detenido."))
+            self._refresh_all()
+            return
+        self.state = self.store.set_server_active(project["id"], False)
+        self.manager.reconcile()
+        self.set_status(
+            T("Servidor {state} en el puerto {port}.",
+              state=T("detenido"), port=project["port"])
+        )
+        self._refresh_all()
+
+    def toggle_server(self) -> None:
+        project = self.current_project()
+        running = bool(self.manager.status().get(project["id"], {}).get("running"))
+        if running:
+            self.stop_server()
+        else:
+            self.start_server()
 
     def change_port(self) -> None:
         project = self.current_project()
@@ -2331,12 +2589,17 @@ class SimAPIWindow:
             port = int(data[0])
         except ValueError:
             return
-        if any(p["id"] != project["id"] and p["port"] == port for p in self.state["projects"]):
+        other_projects = [
+            p for p in list(self.state["projects"]) + list(self.state.get("recentProjects") or [])
+            if p["id"] != project["id"]
+        ]
+        if any(p["port"] == port for p in other_projects):
             messagebox.showwarning(T("Puerto ocupado"), T("El puerto {port} ya lo usa otro proyecto.", port=port), parent=self.root)
             return
         if not port_is_free(self.host, port):
             messagebox.showwarning(T("Puerto ocupado"), T("El puerto {port} no esta libre.", port=port), parent=self.root)
             return
+        self._save_named_draft()
         self.state, error = self.store.set_port(project["id"], port)
         if error:
             messagebox.showerror(T("Puerto invalido"), error, parent=self.root)
@@ -2356,7 +2619,11 @@ class SimAPIWindow:
         if not 1024 <= port <= 65535:
             return T("El puerto debe estar entre 1024 y 65535.")
         project = self.current_project()
-        if any(p["id"] != project["id"] and p["port"] == port for p in self.state["projects"]):
+        other_projects = [
+            p for p in list(self.state["projects"]) + list(self.state.get("recentProjects") or [])
+            if p["id"] != project["id"]
+        ]
+        if any(p["port"] == port for p in other_projects):
             return T("Ese puerto ya lo usa otro proyecto.")
         if not port_is_free(self.host, port):
             return T("Ese puerto no esta libre en este equipo.")
@@ -2365,7 +2632,7 @@ class SimAPIWindow:
     def reset_state(self) -> None:
         if not messagebox.askyesno(
             T("Restaurar estado de fabrica"),
-            T("Se reemplazaran todos los proyectos actuales por los proyectos de ejemplo.\nEsta accion no se puede deshacer."),
+            T("Se reemplazaran todos los proyectos actuales por un proyecto vacio.\nEsta accion no se puede deshacer."),
             parent=self.root,
         ):
             return
@@ -2408,6 +2675,11 @@ class SimAPIWindow:
         else:
             self.server_pill.configure(text=T("● Servidor detenido"), bg=p["panel2"], fg=p["muted"])
         self.port_label.configure(text=f"localhost:{project['port']}")
+        running = bool(runtime.get("running"))
+        if hasattr(self, "start_server_button"):
+            self.start_server_button.configure(state="disabled" if running else "normal")
+        if hasattr(self, "stop_server_button"):
+            self.stop_server_button.configure(state="normal" if running else "disabled")
 
     def _poll_runtime(self) -> None:
         if not self.root.winfo_exists():
@@ -2431,9 +2703,11 @@ class SimAPIWindow:
     # ------------------------------------------------------------------
     def _bind_shortcuts(self) -> None:
         self.root.bind("<Control-n>", lambda e: self.new_project())
+        self.root.bind("<Control-Shift-N>", lambda e: self.new_empty_project())
         self.root.bind("<Control-o>", lambda e: self.import_project())
         self.root.bind("<Control-g>", lambda e: self.save_project_now())
         self.root.bind("<Control-s>", lambda e: self.export_project(True))
+        self.root.bind("<Control-e>", lambda e: self.export_project_document())
         self.root.bind("<Control-q>", lambda e: self.close())
         self.root.bind("<Control-b>", lambda e: self.toggle_simulator())
         self.root.bind("<F5>", lambda e: self.send_request())
@@ -2442,6 +2716,15 @@ class SimAPIWindow:
         self.root.bind("<Escape>", lambda e: self.set_status(T("Listo.")))
 
     def close(self) -> None:
+        try:
+            # El servidor es de sesion: al cerrar queda detenido por defecto.
+            project = self.current_project()
+            if project.get("serverActive"):
+                self.state = self.store.set_server_active(project["id"], False)
+            # Conserva siempre el proyecto activo como ultimo proyecto abierto.
+            self.store.persist()
+        except Exception:
+            pass
         try:
             self.manager.shutdown()
         except Exception:
@@ -2639,7 +2922,7 @@ class SimAPIWindow:
                                   padx=18, pady=8, font=self.font_bold, cursor="hand2",
                                   highlightthickness=0)
             start_btn.pack(side="right", pady=(14, 0))
-            tk.Label(content, text=T("Los proyectos de ejemplo se cargan automaticamente."),
+            tk.Label(content, text=T("El espacio de trabajo comienza con un proyecto vacio."),
                      bg=palette["bg"], fg=palette["muted"], font=self.font_tiny,
                      anchor="w").pack(side="left", pady=(14, 0))
 
@@ -2681,8 +2964,10 @@ class SimAPIWindow:
         messagebox.showinfo(
             T("Atajos de teclado"),
             T("Ctrl+N   Nuevo proyecto\n"
+              "Ctrl+Shift+N   Nuevo proyecto vacío\n"
               "Ctrl+O   Importar proyecto\n"
               "Ctrl+S   Exportar espacio de trabajo\n"
+              "Ctrl+E   Exportar documentacion del proyecto\n"
               "Ctrl+1   Rutas y endpoints\n"
               "Ctrl+2   Entidades y esquemas\n"
               "Ctrl+3   Seguridad y cookies\n"

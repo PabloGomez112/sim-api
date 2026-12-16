@@ -3,12 +3,13 @@
 El estado es un unico documento JSON con la forma:
 
     {
-      "schema_version": "1.0.0",
-      "activeProjectId": "proj-ecommerce",
-      "selectedEndpointId": "ep-usuarios",
+      "schema_version": "1.2.0",
+      "activeProjectId": "proj-empty",
+      "selectedEndpointId": "",
       "theme": "swiss",
       "mode": "light",
-      "projects": [ ... ]
+      "projects": [ ... ],          # unico proyecto cargado en la sesion
+      "recentProjects": [ ... ]     # proyectos guardados para "Abrir recientes"
     }
 
 La UI y el servidor de simulacion comparten la misma instancia de ``Store``.
@@ -31,6 +32,10 @@ from sim_api.schema import FIELD_TYPES, HTTP_METHODS, STATUS_CODES, sample_objec
 THEMES = ("swiss", "industrial", "win95")
 MODES = ("light", "dark")
 LANGUAGES = ("es", "en")
+STATE_SCHEMA_VERSION = "1.2.0"
+DEFAULT_EMPTY_PROJECT_NAME = "Proyecto vacío"
+LEGACY_EXAMPLE_IDS = ("proj-ecommerce", "proj-portal")
+LEGACY_EXAMPLE_NAMES = ("Proyecto E-Commerce", "Portal Clientes")
 
 
 # ---------------------------------------------------------------------------
@@ -188,9 +193,49 @@ def normalize_security(raw: Any) -> dict:
     }
 
 
+def empty_project_payload(
+    port: int = 8080,
+    project_id: str = "proj-empty",
+    name: str = DEFAULT_EMPTY_PROJECT_NAME,
+    is_draft: bool = True,
+) -> dict:
+    """Proyecto vacio: sin rutas ni entidades, listo para empezar de cero."""
+    return {
+        "id": project_id,
+        "name": name,
+        "port": port,
+        # Por defecto los proyectos arrancan con el servidor inactivo.
+        "serverActive": False,
+        "groups": ["General"],
+        "collapsedGroups": {},
+        "security": normalize_security({}),
+        "entities": [],
+        "memory": {},
+        "endpoints": [],
+        "isDraft": bool(is_draft),
+    }
+
+
+def is_pristine_draft(project: Any) -> bool:
+    """Indica si es el proyecto vacio inicial sin ningun cambio del usuario."""
+    if not isinstance(project, dict) or not _as_bool(project.get("isDraft")):
+        return False
+    if project.get("endpoints") or project.get("entities"):
+        return False
+    if any(_as_list(records) for records in _as_dict(project.get("memory")).values()):
+        return False
+    groups = [str(g) for g in _as_list(project.get("groups"))]
+    if groups not in ([], ["General"]):
+        return False
+    sec = normalize_security(project.get("security"))
+    default_sec = normalize_security({})
+    return sec == default_sec
+
+
 def normalize_project(raw: Any, fallback_port: int = 8080) -> dict | None:
     if not isinstance(raw, dict):
         return None
+    is_draft = _as_bool(raw.get("isDraft"))
     groups = [str(g) for g in _as_list(raw.get("groups")) if str(g).strip()]
     if not groups:
         groups = ["General"]
@@ -209,30 +254,6 @@ def normalize_project(raw: Any, fallback_port: int = 8080) -> dict | None:
             if normalized["entityId"] and normalized["entityId"] not in entity_ids:
                 normalized["entityId"] = ""
             endpoints.append(normalized)
-    if not endpoints:
-        endpoints = [
-            {
-                "id": f"ep-init-{int(time.time() * 1000)}",
-                "parentId": None,
-                "group": groups[0],
-                "path": "/estado",
-                "description": "Verificacion de estado del servicio",
-                "entityId": "",
-                "requireToken": False,
-                "checkCookieRole": False,
-                "methods": normalize_methods(
-                    {
-                        "GET": {
-                            "enabled": True,
-                            "status": 200,
-                            "source": "hardcoded",
-                            "body": json.dumps({"estado": "activo"}, ensure_ascii=False, indent=2),
-                        }
-                    },
-                    "hardcoded",
-                ),
-            }
-        ]
 
     memory_raw = _as_dict(raw.get("memory"))
     memory: dict = {}
@@ -246,9 +267,13 @@ def normalize_project(raw: Any, fallback_port: int = 8080) -> dict | None:
 
     return {
         "id": _clean_id(raw.get("id"), "proj"),
-        "name": _clean_str(raw.get("name"), "Proyecto SimAPI"),
+        "name": _clean_str(
+            raw.get("name"),
+            DEFAULT_EMPTY_PROJECT_NAME if is_draft else "Proyecto SimAPI",
+        ),
         "port": _clean_port(raw.get("port"), fallback_port),
-        "serverActive": _as_bool(raw.get("serverActive"), True),
+        "serverActive": _as_bool(raw.get("serverActive"), False),
+        "isDraft": is_draft,
         "groups": groups,
         "collapsedGroups": collapsed,
         "security": normalize_security(raw.get("security")),
@@ -259,51 +284,172 @@ def normalize_project(raw: Any, fallback_port: int = 8080) -> dict | None:
 
 
 def normalize_state(raw: Any, defaults: dict) -> dict:
+    """Normaliza el estado manteniendo un unico proyecto cargado por sesion.
+
+    Si el documento antiguo traia varios proyectos en ``projects``, el activo
+    permanece cargado y el resto pasa a ``recentProjects`` para el desplegable
+    "Abrir recientes".
+    """
     raw = _as_dict(raw)
     projects_raw = _as_list(raw.get("projects"))
     if not projects_raw:
-        projects_raw = defaults.get("projects", [])
+        projects_raw = _as_list(defaults.get("projects"))
+    recent_raw = _as_list(raw.get("recentProjects"))
 
-    projects = []
+    normalized_projects: list[dict] = []
     seen_ids: set[str] = set()
+    seen_names: set[str] = set()
     base_port = 8080
     for item in projects_raw:
         project = normalize_project(item, base_port)
         if not project:
             continue
-        if project["id"] in seen_ids:
-            project["id"] = f"{project['id']}-{len(seen_ids) + 1}"
+        name_key = project["name"].strip().casefold()
+        # No se duplican proyectos ni por identificador ni por nombre.
+        if project["id"] in seen_ids or name_key in seen_names:
+            continue
         seen_ids.add(project["id"])
-        projects.append(project)
+        seen_names.add(name_key)
+        normalized_projects.append(project)
         base_port += 10
-    if not projects:
-        projects = [normalize_project({"name": "Proyecto SimAPI"}, 8080)]
 
-    project_ids = {p["id"] for p in projects}
-    active = _clean_str(raw.get("activeProjectId"), projects[0]["id"])
-    if active not in project_ids:
-        active = projects[0]["id"]
+    if not normalized_projects:
+        loaded = normalize_project(empty_project_payload(), 8080)
+    else:
+        requested_active = _clean_str(raw.get("activeProjectId"), "")
+        loaded = next(
+            (p for p in normalized_projects if p["id"] == requested_active),
+            normalized_projects[0],
+        )
 
-    active_project = next(p for p in projects if p["id"] == active)
-    endpoint_ids = {ep["id"] for ep in active_project["endpoints"]}
+    recent: list[dict] = []
+    seen_ids = {loaded["id"]}
+    seen_names = {loaded["name"].strip().casefold()}
+    recent_fallback = max(
+        [int(p["port"]) for p in normalized_projects] + [8080]
+    ) + 10
+
+    def accept_recent(project: dict | None) -> None:
+        nonlocal recent_fallback
+        if not project:
+            return
+        name_key = project["name"].strip().casefold()
+        if project["id"] in seen_ids or name_key in seen_names:
+            return
+        seen_ids.add(project["id"])
+        seen_names.add(name_key)
+        recent.append(project)
+        recent_fallback += 10
+
+    for project in normalized_projects:
+        if project["id"] != loaded["id"]:
+            accept_recent(copy.deepcopy(project))
+    for item in recent_raw:
+        accept_recent(normalize_project(item, recent_fallback))
+
+    endpoint_ids = {ep["id"] for ep in loaded["endpoints"]}
     selected = _clean_str(raw.get("selectedEndpointId"), "")
     if selected not in endpoint_ids:
-        selected = active_project["endpoints"][0]["id"]
+        selected = loaded["endpoints"][0]["id"] if loaded["endpoints"] else ""
 
     theme = raw.get("theme") if raw.get("theme") in THEMES else "swiss"
     mode = raw.get("mode") if raw.get("mode") in MODES else "light"
     language = raw.get("language") if raw.get("language") in LANGUAGES else "es"
 
     return {
-        "schema_version": "1.0.0",
+        "schema_version": STATE_SCHEMA_VERSION,
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "activeProjectId": active,
+        "activeProjectId": loaded["id"],
         "selectedEndpointId": selected,
         "theme": theme,
         "mode": mode,
         "language": language,
-        "projects": projects,
+        "projects": [loaded],
+        "recentProjects": recent,
     }
+
+
+def _migrate_state(raw: Any) -> Any:
+    """Migra estados antiguos al modelo de un proyecto cargado por sesion.
+
+    - En 1.0.0 retira los ejemplos integrados y duplicados.
+    - Los proyectos migrados arrancan con el servidor inactivo por defecto.
+    """
+    if not isinstance(raw, dict) or raw.get("schema_version") == STATE_SCHEMA_VERSION:
+        return raw
+    migrated = copy.deepcopy(raw)
+
+    def is_legacy_example(item: Any) -> bool:
+        if not isinstance(item, dict):
+            return False
+        project_id = str(item.get("id") or "")
+        name = str(item.get("name") or "")
+        if project_id in LEGACY_EXAMPLE_IDS:
+            return True
+        if any(project_id.startswith(f"{prefix}-") for prefix in LEGACY_EXAMPLE_IDS):
+            return True
+        return name in LEGACY_EXAMPLE_NAMES
+
+    legacy = raw.get("schema_version") == "1.0.0"
+    for key in ("projects", "recentProjects"):
+        items = migrated.get(key)
+        if not isinstance(items, list):
+            continue
+        cleaned = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if legacy and is_legacy_example(item):
+                continue
+            item["serverActive"] = False
+            cleaned.append(item)
+        migrated[key] = cleaned
+    return migrated
+
+
+def default_examples_dir() -> Path:
+    """Carpeta ``/examples`` del repositorio (o ``SIMAPI_EXAMPLES_DIR``)."""
+    override = os.environ.get("SIMAPI_EXAMPLES_DIR")
+    if override:
+        return Path(override).expanduser()
+    package_dir = Path(__file__).resolve().parent
+    root_examples = package_dir.parents[1] / "examples"
+    if root_examples.is_dir():
+        return root_examples
+    packaged_examples = package_dir / "examples"
+    if packaged_examples.is_dir():
+        return packaged_examples
+    cwd_examples = Path.cwd() / "examples"
+    if cwd_examples.is_dir():
+        return cwd_examples
+    return root_examples
+
+
+def load_example_projects(directory: Path | None = None) -> list[dict]:
+    """Lee los proyectos de ejemplo de todos los ``.simap``/``.json``."""
+    base = Path(directory) if directory else default_examples_dir()
+    if not base.is_dir():
+        return []
+    incoming: list[dict] = []
+    paths = sorted(
+        path for path in base.iterdir()
+        if path.is_file() and path.suffix.lower() in (".simap", ".json")
+    )
+    for path in paths:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict):
+            if isinstance(payload.get("projects"), list):
+                incoming.extend(item for item in payload["projects"] if isinstance(item, dict))
+            elif isinstance(payload.get("project"), dict):
+                incoming.append(payload["project"])
+            else:
+                incoming.append(payload)
+        elif isinstance(payload, list):
+            incoming.extend(item for item in payload if isinstance(item, dict))
+    return incoming
 
 
 # ---------------------------------------------------------------------------
@@ -323,10 +469,15 @@ class Store:
         self.backup_file = self.data_dir / "state.anterior.json"
         self.history_dir = self.data_dir / "historial"
         self.defaults_path = Path(defaults_path) if defaults_path else Path(__file__).with_name("defaults.json")
+        self.examples_dir = default_examples_dir()
         self.last_error: str | None = None
         self._defaults_state = self._load_defaults()
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self._state = self._load_state()
+        self._state, persist_on_load = self._load_state()
+        if persist_on_load:
+            # Guarda ya el estado inicial (primer arranque con proyecto vacio)
+            # y las migraciones para no recrearlo en el siguiente inicio.
+            self._persist_locked()
 
     # -- carga -------------------------------------------------------------
     def _load_defaults(self) -> dict:
@@ -336,17 +487,20 @@ class Store:
             raw = []
         if isinstance(raw, list):
             raw = {"projects": raw}
-        raw.setdefault("activeProjectId", "proj-ecommerce")
-        raw.setdefault("selectedEndpointId", "ep-usuarios")
         raw.setdefault("theme", "swiss")
         raw.setdefault("mode", "light")
-        return normalize_state(raw, {"projects": raw.get("projects", [])})
+        return normalize_state(raw, {"projects": []})
 
-    def _load_state(self) -> dict:
+    def _load_state(self) -> tuple[dict, bool]:
         if self.data_file.exists():
             try:
                 raw = json.loads(self.data_file.read_text(encoding="utf-8"))
-                return normalize_state(raw, self._defaults_state)
+                migrated = _migrate_state(raw)
+                state = normalize_state(migrated, self._defaults_state)
+                persist_needed = migrated != raw
+                if isinstance(raw, dict) and raw.get("schema_version") != STATE_SCHEMA_VERSION:
+                    persist_needed = True
+                return state, persist_needed
             except (OSError, json.JSONDecodeError):
                 # Conserva el archivo dañado para diagnostico y arranca limpio.
                 try:
@@ -354,7 +508,7 @@ class Store:
                     self.data_file.replace(backup)
                 except OSError:
                     pass
-        return copy.deepcopy(self._defaults_state)
+        return copy.deepcopy(self._defaults_state), True
 
     # -- lectura -----------------------------------------------------------
     def snapshot(self) -> dict:
@@ -379,18 +533,211 @@ class Store:
             self._persist_locked()
             return copy.deepcopy(self._state)
 
+    def import_projects(
+        self, incoming: list[dict], activate: bool = True
+    ) -> tuple[dict, list[dict], list[dict]]:
+        """Importa proyectos evitando duplicados por id o nombre.
+
+        Devuelve ``(estado, agregados, omitidos)``. Solo hay un proyecto
+        cargado por sesion: el proyecto actual se guarda en ``recentProjects``
+        y el primer proyecto nuevo pasa a ser el cargado. El resto de proyectos
+        importados quedan disponibles en "Abrir recientes". Los puertos en
+        conflicto se reasignan automaticamente.
+        """
+        with self._lock:
+            current = copy.deepcopy(self._state)
+            loaded = current["projects"][0] if current.get("projects") else None
+            loaded_real = loaded if loaded and not is_pristine_draft(loaded) else None
+            recents = [p for p in current.get("recentProjects") or [] if isinstance(p, dict)]
+            existing_pool = ([loaded_real] if loaded_real else []) + recents
+            seen_ids: set[str] = set()
+            seen_names: set[str] = set()
+            used_ports: set[int] = set()
+            for project in existing_pool:
+                seen_ids.add(project["id"])
+                seen_names.add(project["name"].strip().casefold())
+                used_ports.add(int(project["port"]))
+            fallback_port = max(used_ports) + 10 if used_ports else 8080
+
+            added: list[dict] = []
+            skipped: list[dict] = []
+            for raw in _as_list(incoming):
+                project = normalize_project(raw, fallback_port)
+                if not project:
+                    continue
+                name_key = project["name"].strip().casefold()
+                if project["id"] in seen_ids or name_key in seen_names:
+                    skipped.append(project)
+                    continue
+                if project["port"] in used_ports:
+                    candidate = max(used_ports) + 10
+                    while candidate in used_ports and candidate < 65535:
+                        candidate += 1
+                    if candidate <= 65535:
+                        project["port"] = candidate
+                used_ports.add(project["port"])
+                seen_ids.add(project["id"])
+                seen_names.add(name_key)
+                added.append(project)
+
+            if not added:
+                return copy.deepcopy(self._state), [], copy.deepcopy(skipped)
+
+            if activate:
+                target = added[0]
+                candidates: list[dict] = []
+                if loaded_real:
+                    candidates.append(loaded_real)
+                candidates.extend(added[1:])
+                candidates.extend(recents)
+                target_key = target["name"].strip().casefold()
+                kept_ids = {target["id"]}
+                kept_names = {target_key}
+                new_recent: list[dict] = []
+                for project in candidates:
+                    key = project["name"].strip().casefold()
+                    if project["id"] in kept_ids or key in kept_names:
+                        continue
+                    kept_ids.add(project["id"])
+                    kept_names.add(key)
+                    new_recent.append(project)
+                current["projects"] = [target]
+                current["activeProjectId"] = target["id"]
+                first_endpoints = target.get("endpoints") or []
+                current["selectedEndpointId"] = (
+                    first_endpoints[0]["id"] if first_endpoints else ""
+                )
+                current["recentProjects"] = new_recent
+            else:
+                current_recent = list(added) + recents
+                kept_ids = {loaded["id"]} if loaded else set()
+                kept_names = {loaded["name"].strip().casefold()} if loaded else set()
+                new_recent = []
+                for project in current_recent:
+                    key = project["name"].strip().casefold()
+                    if project["id"] in kept_ids or key in kept_names:
+                        continue
+                    kept_ids.add(project["id"])
+                    kept_names.add(key)
+                    new_recent.append(project)
+                current["recentProjects"] = new_recent
+
+            self._state = normalize_state(current, self._defaults_state)
+            self._persist_locked()
+            return copy.deepcopy(self._state), copy.deepcopy(added), copy.deepcopy(skipped)
+
+    def load_examples(
+        self, directory: Path | None = None, activate: bool = True
+    ) -> tuple[dict, list[dict], list[dict]]:
+        incoming = load_example_projects(directory or self.examples_dir)
+        return self.import_projects(incoming, activate=activate)
+
+    def recent_projects(self) -> list[dict]:
+        with self._lock:
+            return copy.deepcopy(self._state.get("recentProjects") or [])
+
+    def open_recent(self, project_id: str) -> dict:
+        """Carga un proyecto de la lista de recientes y guarda el actual."""
+        with self._lock:
+            recents = list(self._state.get("recentProjects") or [])
+            index = next(
+                (i for i, project in enumerate(recents) if project["id"] == project_id),
+                None,
+            )
+            if index is None:
+                return copy.deepcopy(self._state)
+            target = copy.deepcopy(recents[index])
+            target["serverActive"] = False
+            remaining = [
+                copy.deepcopy(project)
+                for i, project in enumerate(recents)
+                if i != index
+            ]
+            loaded = self._state["projects"][0] if self._state.get("projects") else None
+            candidates: list[dict] = []
+            if loaded and not is_pristine_draft(loaded):
+                shelved = copy.deepcopy(loaded)
+                shelved["serverActive"] = False
+                candidates.append(shelved)
+            candidates.extend(remaining)
+            kept_ids = {target["id"]}
+            kept_names = {target["name"].strip().casefold()}
+            new_recent: list[dict] = []
+            for project in candidates:
+                key = project["name"].strip().casefold()
+                if project["id"] in kept_ids or key in kept_names:
+                    continue
+                kept_ids.add(project["id"])
+                kept_names.add(key)
+                new_recent.append(project)
+            self._state["projects"] = [target]
+            self._state["activeProjectId"] = target["id"]
+            self._state["recentProjects"] = new_recent
+            first_endpoints = target.get("endpoints") or []
+            self._state["selectedEndpointId"] = (
+                first_endpoints[0]["id"] if first_endpoints else ""
+            )
+            self._state = normalize_state(self._state, self._defaults_state)
+            self._persist_locked()
+            return copy.deepcopy(self._state)
+
+    # Alias descriptivo para consumidores externos.
+    open_project = open_recent
+
+    def delete_project(self, project_id: str) -> dict:
+        """Elimina el proyecto cargado y abre el siguiente reciente si existe."""
+        with self._lock:
+            loaded = self._state["projects"][0] if self._state.get("projects") else None
+            recents = list(self._state.get("recentProjects") or [])
+            if loaded is None or loaded["id"] != project_id:
+                self._state["recentProjects"] = [
+                    p for p in recents if p["id"] != project_id
+                ]
+                self._state = normalize_state(self._state, self._defaults_state)
+                self._persist_locked()
+                return copy.deepcopy(self._state)
+            if recents:
+                next_project = recents.pop(0)
+                self._state["projects"] = [next_project]
+                self._state["activeProjectId"] = next_project["id"]
+                self._state["recentProjects"] = recents
+                first_endpoints = next_project.get("endpoints") or []
+                self._state["selectedEndpointId"] = (
+                    first_endpoints[0]["id"] if first_endpoints else ""
+                )
+            else:
+                draft = normalize_project(
+                    empty_project_payload(port=int(loaded.get("port") or 8080)), 8080
+                )
+                self._state["projects"] = [draft]
+                self._state["activeProjectId"] = draft["id"]
+                self._state["recentProjects"] = []
+                self._state["selectedEndpointId"] = ""
+            self._state = normalize_state(self._state, self._defaults_state)
+            self._persist_locked()
+            return copy.deepcopy(self._state)
+
     def set_active(self, project_id: str, endpoint_id: str | None = None) -> dict:
         with self._lock:
-            projects = self._state["projects"]
-            if not any(p["id"] == project_id for p in projects):
+            loaded = self._state["projects"][0] if self._state.get("projects") else None
+            if loaded is not None and loaded["id"] == project_id:
+                self._state["activeProjectId"] = project_id
+                if endpoint_id:
+                    self._state["selectedEndpointId"] = endpoint_id
+                else:
+                    self._state["selectedEndpointId"] = (
+                        loaded["endpoints"][0]["id"] if loaded["endpoints"] else ""
+                    )
+                self._persist_locked()
                 return copy.deepcopy(self._state)
-            self._state["activeProjectId"] = project_id
-            if endpoint_id:
-                self._state["selectedEndpointId"] = endpoint_id
-            else:
-                project = next(p for p in projects if p["id"] == project_id)
-                self._state["selectedEndpointId"] = project["endpoints"][0]["id"]
-            self._persist_locked()
+            if any(p["id"] == project_id for p in self._state.get("recentProjects") or []):
+                self.open_recent(project_id)
+                if endpoint_id:
+                    loaded = self._state["projects"][0]
+                    if any(ep["id"] == endpoint_id for ep in loaded["endpoints"]):
+                        self._state["selectedEndpointId"] = endpoint_id
+                        self._persist_locked()
+                return copy.deepcopy(self._state)
             return copy.deepcopy(self._state)
 
     def set_server_active(self, project_id: str, active: bool) -> dict:

@@ -46,25 +46,33 @@ El comando instalado guarda el estado en la carpeta de datos del usuario
 (`~/.local/share/simapi` en Linux). En el repositorio se sigue usando
 `data/state.json`; `SIMAPI_DATA_DIR` permite elegir otra carpeta.
 
-Se abre la ventana de SimAPI. Al arrancar se levantan los servidores simulados
-de los proyectos que tengan `serverActive: true`:
+Se abre la ventana de SimAPI. En el primer arranque el espacio de trabajo
+contiene un único **proyecto vacío** (sin rutas ni entidades). A partir de ese
+momento se guarda y restaura el último proyecto activo del usuario.
 
-| Proyecto           | Puerto | Ejemplo                          |
-|--------------------|--------|----------------------------------|
-| Proyecto E-Commerce | 8080  | `http://127.0.0.1:8080/usuarios` |
-| Portal Clientes     | 8090  | `http://127.0.0.1:8090/tickets`  |
+Solo se carga **un proyecto por sesión**. El desplegable **Abrir recientes** de
+la barra de herramientas permite cambiar a otro proyecto guardado; el proyecto
+actual pasa a la lista de recientes. Los botones **Correr servidor** y
+**Detener servidor** controlan el mock del proyecto cargado, que por defecto
+arranca **inactivo**.
+
+Los proyectos de ejemplo ya no se crean automáticamente: viven como archivos
+`.simap` en la carpeta `examples/` y se cargan cuando se elige
+**Archivo → Cargar proyectos de ejemplo...**. Al cargarlos o importar un
+espacio de trabajo no se agregan proyectos duplicados.
 
 Opciones:
 
 ```bash
 ./run.sh                         # lanzador equivalente
 python3 app.py --no-welcome      # omite el asistente visual inicial
-python3 app.py --reset-state     # respalda y restaura los proyectos de ejemplo
+python3 app.py --reset-state     # respalda el estado y arranca con un proyecto vacío
 python3 app.py --data-dir ./data # carpeta alternativa para state.json
 python3 app.py --host 127.0.0.1  # interfaz de red de los mocks
+python3 app.py --export doc.json # exporta solo el proyecto activo y termina
 ```
 
-Prueba rápida desde otra terminal:
+Prueba rápida tras cargar los ejemplos desde el menú y pulsar **Correr servidor**:
 
 ```bash
 curl http://127.0.0.1:8080/usuarios
@@ -88,8 +96,19 @@ curl http://127.0.0.1:8080/usuarios \
 - Asistente de configuración visual inicial con los tres estilos.
 - Pestañas de trabajo: **Rutas**, **Entidades**, **Seguridad** y **Memoria**.
 - Panel derecho **Simulador HTTP en vivo**, que se puede ocultar y restaurar.
-- Selector de proyecto, indicador de servidor y puerto en la cabecera.
+- Desplegable **Abrir recientes** en la cabecera para abrir otro proyecto
+  guardado; solo hay un proyecto cargado por sesión.
+- Botones **Correr servidor** y **Detener servidor**, indicador de servidor y
+  puerto en la cabecera. El servidor arranca inactivo por defecto.
 - Diálogos propios para crear proyectos y cambiar puertos, con validación.
+- Opción **Archivo → Nuevo proyecto vacío** (`Ctrl+Shift+N`) para crear un
+  proyecto sin rutas ni entidades.
+- El primer arranque abre un proyecto vacío; si se edita, al guardar se pide
+  su nombre. Después se recuerda el último proyecto activo.
+- **Archivo → Cargar proyectos de ejemplo...** lee los `.simap` de la carpeta
+  `examples/` sin duplicar proyectos ya existentes.
+- La importación de espacios de trabajo omite proyectos duplicados por
+  identificador o nombre y reasigna puertos en conflicto.
 - Interfaz en **español e inglés**, con selector `ES`/`EN` en la cabecera,
   submenú **Configuración → Idioma / Language** y opción en el asistente inicial.
 
@@ -108,10 +127,63 @@ curl http://127.0.0.1:8080/usuarios \
   en lugar de fallar en silencio.
 - **Exportar proyecto actual** y **Exportar espacio de trabajo** abren el
   diálogo sobre la ventana principal y notifican cualquier error de escritura.
+- **Archivo → Exportar documentacion del proyecto (JSON/Markdown)...**
+  (`Ctrl+E`) genera un documento legible **solo del proyecto activo**, sin
+  incluir el resto del espacio de trabajo:
+
+- **Exportar documentacion del proyecto (JSON/Markdown)...**: genera la
+  documentación legible del proyecto activo. Con extensión `.json` (formato
+  estable para intercambio entre programas) o `.md`/`.markdown` (Markdown con
+  tablas y bloques de respuesta para lectura humana). El documento incluye:
+  datos del proyecto y URL base, resumen, seguridad, rutas agrupadas con sus
+  métodos habilitados, códigos de estado, origen de la respuesta (fija o
+  memoria), cuerpos de respuesta, entidades con sus campos y registros en
+  memoria.
+
+Ejemplo de documento JSON (recortado):
+
+```json
+{
+  "format": "simapi.project.document",
+  "format_version": "1.0",
+  "generator": { "name": "SimAPI", "version": "2.0.0" },
+  "project": {
+    "id": "proj-ecommerce",
+    "name": "Proyecto E-Commerce",
+    "base_url": "http://127.0.0.1:8080",
+    "groups": [
+      {
+        "name": "Autenticacion",
+        "endpoints": [
+          {
+            "path": "/login",
+            "url": "http://127.0.0.1:8080/login",
+            "methods": [
+              { "method": "POST", "status": 200, "response_source": "fixed",
+                "response": { "autenticado": true } }
+            ]
+          }
+        ]
+      }
+    ],
+    "entities": [ { "name": "Usuario", "fields": [ { "name": "id", "type": "Int" } ] } ],
+    "memory": [ { "entity": "Usuario", "count": 2, "records": [] } ]
+  }
+}
+```
+
+También se puede exportar desde la terminal sin abrir la ventana, siempre
+tomando únicamente el proyecto activo:
+
+```bash
+python3 app.py --export proyecto.json   # documento JSON
+python3 app.py --export proyecto.md     # documento Markdown
+```
 
 ### Backend funcional
 
-- Un servidor REST simulado **real** por proyecto, en su propio puerto.
+- Un servidor REST simulado **real** para el proyecto cargado, en su puerto
+  (inactivo hasta pulsar **Correr servidor**).
 - Enrutado con parámetros (`/usuarios/:id`), métodos GET/POST/PUT/DELETE,
   códigos de estado configurables y respuestas fijas o desde memoria.
 - CORS, `Authorization: Bearer` y rol simulado por cookie.
@@ -130,9 +202,11 @@ curl http://127.0.0.1:8080/usuarios \
 | Atajo | Acción |
 |-------|--------|
 | `Ctrl+N` | Nuevo proyecto |
+| `Ctrl+Shift+N` | Nuevo proyecto vacío |
 | `Ctrl+O` | Importar proyecto `.simap` |
 | `Ctrl+G` | Guardar proyecto ahora |
 | `Ctrl+S` | Exportar espacio de trabajo |
+| `Ctrl+E` | Exportar documentación legible del proyecto activo |
 | `Ctrl+1` | Rutas y endpoints |
 | `Ctrl+2` | Entidades y esquemas |
 | `Ctrl+3` | Seguridad y cookies |
@@ -151,6 +225,9 @@ SIMAPI/
 ├── run.sh                    # lanzador de shell
 ├── pyproject.toml            # empaquetado e instalación con pip
 ├── README.md
+├── examples/
+│   ├── proyecto-ecommerce.simap # proyecto de ejemplo
+│   └── portal-clientes.simap    # proyecto de ejemplo
 ├── data/
 │   ├── state.json            # estado persistido (modo repositorio)
 │   ├── state.anterior.json   # copia del estado previo
@@ -171,11 +248,14 @@ SIMAPI/
 │   └── simapi/               # FRONTEND de escritorio
 │       ├── cli.py            # comando `simapi`
 │       ├── desktop_app.py    # interfaz Tkinter, temas y simulador
+│       ├── export.py         # documento legible (JSON/Markdown) del proyecto
 │       ├── store.py          # normalización y persistencia del estado
-│       ├── defaults.json     # proyectos de ejemplo (package data)
+│       ├── defaults.json     # estado base vacío (package data)
 │       └── mock_server.py    # alias compatible de sim_api.server
 └── tests/
-    └── test_backend.py       # pruebas del backend con unittest
+    ├── test_backend.py       # pruebas del backend con unittest
+    ├── test_export.py        # pruebas de la exportación legible
+    └── test_store.py         # proyecto vacío, ejemplos e importación
 ```
 
 ### Arquitectura
@@ -222,11 +302,15 @@ inicial.
 - Alta de ruta, alta de grupo, edición de entidad y guardado de esquema.
 - Memoria: añadir, editar y eliminar registros con efecto inmediato en el mock.
 - Cambio de política de seguridad y de token global.
-- Parada/arranque del servidor y cambio de puerto con reconciliación real.
-- Creación y eliminación de proyectos con sus servidores.
+- Botones de correr/detener servidor, cambio de puerto y reconciliación real;
+  el servidor parte inactivo por defecto.
+- Un proyecto cargado por sesión, con proyectos recientes persistidos y
+  apertura desde el desplegable **Abrir recientes**.
 - Persistencia de tema, modo e idioma entre reinicios.
 - Guardado manual, copia en historial y restauración de la versión anterior.
 - Exportación e importación `.simap` verificadas con datos reales.
+- Exportación legible del proyecto activo en JSON y Markdown (interfaz y CLI)
+  verificada, comprobando que no incluye otros proyectos del espacio.
 - Cambio de idioma español/inglés en todas las pestañas y en el simulador.
 - Detección de error de escritura en disco mostrada al usuario.
 - Capturas de los tres temas en claro y oscuro revisadas con PIL/ImageGrab.
@@ -263,7 +347,8 @@ inicial.
 - **Puerto ocupado**: usa **Configuración → Cambiar puerto del proyecto** o
   detén el proceso que lo esté usando.
 - **Estado corrupto**: la aplicación conserva una copia `state.corrupt-*.json`
-  y arranca con los datos de ejemplo. También puedes usar `--reset-state`.
+  y arranca con un proyecto vacío. También puedes usar `--reset-state` o cargar
+  los ejemplos desde **Archivo → Cargar proyectos de ejemplo...**.
 
 ---
 

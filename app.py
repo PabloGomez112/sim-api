@@ -4,7 +4,7 @@
 Uso:
     python3 app.py                  # abre la ventana de escritorio
     python3 app.py --no-welcome     # omite el asistente visual inicial
-    python3 app.py --reset-state    # restaura los proyectos de ejemplo
+    python3 app.py --reset-state    # respalda el estado y arranca con un proyecto vacio
     python3 app.py --data-dir ./data
 
 La aplicacion usa Tkinter y la biblioteca estandar de Python. El backend de

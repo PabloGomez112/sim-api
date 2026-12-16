@@ -1,0 +1,94 @@
+{
+  "app": "SimAPI",
+  "version": "2.0.0",
+  "projects": [
+    {
+      "id": "proj-portal",
+      "name": "Portal Clientes",
+      "port": 8090,
+      "serverActive": false,
+      "groups": [
+        "Soporte"
+      ],
+      "collapsedGroups": {},
+      "security": {
+        "bearerToken": "portal_key_990",
+        "globalTokenEnforce": true,
+        "cookieName": "portal_session_role",
+        "guestBehavior": "masked"
+      },
+      "entities": [
+        {
+          "id": "ent-ticket",
+          "name": "TicketSoporte",
+          "fields": [
+            {
+              "name": "id",
+              "type": "Int"
+            },
+            {
+              "name": "asunto",
+              "type": "String"
+            },
+            {
+              "name": "prioridad",
+              "type": "String"
+            },
+            {
+              "name": "creado",
+              "type": "Date"
+            }
+          ]
+        }
+      ],
+      "memory": {
+        "ent-ticket": [
+          {
+            "id": 501,
+            "asunto": "Consulta sobre facturacion mensual",
+            "prioridad": "Media",
+            "creado": "2026-12-05"
+          }
+        ]
+      },
+      "endpoints": [
+        {
+          "id": "ep-tickets",
+          "parentId": null,
+          "group": "Soporte",
+          "path": "/tickets",
+          "description": "Gestion de tickets de atencion a clientes",
+          "entityId": "ent-ticket",
+          "requireToken": true,
+          "checkCookieRole": false,
+          "methods": {
+            "GET": {
+              "enabled": true,
+              "status": 200,
+              "source": "memory",
+              "body": "[\n  {\n    \"id\": 501,\n    \"asunto\": \"Consulta sobre facturacion mensual\",\n    \"prioridad\": \"Media\",\n    \"creado\": \"2026-12-05\"\n  }\n]"
+            },
+            "POST": {
+              "enabled": true,
+              "status": 201,
+              "source": "memory",
+              "body": "{\n  \"asunto\": \"Nuevo reporte tecnico\",\n  \"prioridad\": \"Alta\",\n  \"creado\": \"2026-12-07\"\n}"
+            },
+            "PUT": {
+              "enabled": false,
+              "status": 200,
+              "source": "memory",
+              "body": "{}"
+            },
+            "DELETE": {
+              "enabled": false,
+              "status": 200,
+              "source": "memory",
+              "body": "{}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

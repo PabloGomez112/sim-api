@@ -37,7 +37,10 @@ EN: dict[str, str] = {
     "Configuracion": "Settings",
     "Ayuda": "Help",
     "Nuevo proyecto...": "New project...",
+    "Nuevo proyecto vacío": "New empty project",
+    "Proyecto vacío": "Empty project",
     "Importar proyecto (.simap)...": "Import project (.simap)...",
+    "Cargar proyectos de ejemplo...": "Load sample projects...",
     "Exportar proyecto actual...": "Export current project...",
     "Exportar espacio de trabajo...": "Export workspace...",
     "Eliminar proyecto actual...": "Delete current project...",
@@ -61,6 +64,9 @@ EN: dict[str, str] = {
     "Español": "Español",
     "English": "English",
     "Nuevo proyecto": "New project",
+    "Guardar proyecto": "Save project",
+    "El proyecto vacío necesita un nombre para guardarse:":
+        "The empty project needs a name to be saved:",
     "Eliminar proyecto": "Delete project",
     "Guardar proyecto ahora": "Save project now",
     "Guardar copia en historial...": "Save copy to history...",
@@ -106,6 +112,10 @@ EN: dict[str, str] = {
     "Ocultar simulador": "Hide simulator",
     "Mostrar simulador": "Show simulator",
     "Ocultar": "Hide",
+    "Abrir recientes": "Open recent",
+    "No hay proyectos recientes": "No recent projects",
+    "Correr servidor": "Run server",
+    "Detener servidor": "Stop server",
     "Project E-Commerce": "E-Commerce Project",
     "Portal Clientes": "Customer Portal",
     "● Error de puerto": "● Port error",
@@ -342,11 +352,16 @@ EN: dict[str, str] = {
     "El puerto {port} no esta libre en {host}.": "Port {port} is not free on {host}.",
     "El puerto {port} no esta libre.": "Port {port} is not free.",
     "Proyecto «{name}» creado en el puerto {port}.": "Project «{name}» created on port {port}.",
+    "Proyecto vacío creado en el puerto {port}.": "Empty project created on port {port}.",
+    "Nombre duplicado": "Duplicate name",
+    "Ya existe un proyecto con ese nombre.": "A project with that name already exists.",
     "Proyecto unico": "Only project",
     "No se puede eliminar el unico proyecto del espacio.":
         "The only project in the workspace cannot be deleted.",
     "¿Eliminar «{name}» y todas sus rutas?": "Delete «{name}» and all its routes?",
     "Proyecto eliminado.": "Project deleted.",
+    "Proyecto abierto: {name}.": "Project opened: {name}.",
+    "El servidor ya esta detenido.": "The server is already stopped.",
     "Importar proyecto SimAPI": "Import SimAPI project",
     "Proyecto SimAPI": "SimAPI project",
     "Todos": "All files",
@@ -356,7 +371,27 @@ EN: dict[str, str] = {
     "Sin proyectos": "No projects",
     "El archivo no contiene proyectos.": "The file does not contain projects.",
     "Proyecto importado: {name}.": "Project imported: {name}.",
+    "Proyectos importados: {n}.": "Projects imported: {n}.",
+    "Proyectos importados: {n}. Duplicados omitidos: {m}.":
+        "Projects imported: {n}. Duplicates skipped: {m}.",
+    "Sin cambios": "No changes",
+    "Los proyectos importados ya existen en el espacio de trabajo.":
+        "The imported projects already exist in the workspace.",
+    "Sin ejemplos": "No examples",
+    "No se encontraron proyectos de ejemplo en {path}.":
+        "No sample projects were found in {path}.",
+    "Los proyectos de ejemplo ya estan cargados en el espacio de trabajo.":
+        "The sample projects are already loaded in the workspace.",
+    "Ejemplos cargados: {n}.": "Sample projects loaded: {n}.",
+    "Ejemplos cargados: {n}. Duplicados omitidos: {m}.":
+        "Sample projects loaded: {n}. Duplicates skipped: {m}.",
     "Exportar proyecto SimAPI": "Export SimAPI project",
+    "Exportar documentacion del proyecto (JSON/Markdown)...":
+        "Export project documentation (JSON/Markdown)...",
+    "Exportar documentacion del proyecto": "Export project documentation",
+    "Documento JSON": "JSON document",
+    "Documento Markdown": "Markdown document",
+    "Documentacion exportada en {path}": "Documentation exported to {path}",
     "No se pudo exportar": "Could not export",
     "Exportado en {path}": "Exported to {path}",
     "No se pudo iniciar el servidor": "Could not start the server",
@@ -366,8 +401,8 @@ EN: dict[str, str] = {
     "iniciado": "started",
     "detenido": "stopped",
     "Restaurar estado de fabrica": "Restore factory state",
-    "Se reemplazaran todos los proyectos actuales por los proyectos de ejemplo.\nEsta accion no se puede deshacer.":
-        "All current projects will be replaced by the sample projects.\nThis action cannot be undone.",
+    "Se reemplazaran todos los proyectos actuales por un proyecto vacio.\nEsta accion no se puede deshacer.":
+        "All current projects will be replaced by an empty project.\nThis action cannot be undone.",
     "Estado de fabrica restaurado.": "Factory state restored.",
     "Carpeta de datos": "Data folder",
     "Carpeta de datos: {path}": "Data folder: {path}",
@@ -394,13 +429,15 @@ EN: dict[str, str] = {
     "Iniciar espacio de trabajo": "Start workspace",
     "Los proyectos de ejemplo se cargan automaticamente.":
         "The sample projects are loaded automatically.",
+    "El espacio de trabajo comienza con un proyecto vacio.":
+        "The workspace starts with an empty project.",
     "Tema {name} · modo {mode}.": "Theme {name} · {mode} mode.",
     "oscuro": "dark",
     "claro": "light",
 
     # -- ayuda ------------------------------------------------------------
-    "Ctrl+N   Nuevo proyecto\nCtrl+O   Importar proyecto\nCtrl+S   Exportar espacio de trabajo\nCtrl+1   Rutas y endpoints\nCtrl+2   Entidades y esquemas\nCtrl+3   Seguridad y cookies\nCtrl+4   Memoria en vivo\nCtrl+B   Mostrar u ocultar simulador\nF5       Enviar peticion HTTP\nCtrl+Q   Salir":
-        "Ctrl+N   New project\nCtrl+O   Import project\nCtrl+S   Export workspace\nCtrl+1   Routes & endpoints\nCtrl+2   Entities & schemas\nCtrl+3   Security & cookies\nCtrl+4   Live memory\nCtrl+B   Show/hide simulator\nF5       Send HTTP request\nCtrl+Q   Exit",
+    "Ctrl+N   Nuevo proyecto\nCtrl+Shift+N   Nuevo proyecto vacío\nCtrl+O   Importar proyecto\nCtrl+S   Exportar espacio de trabajo\nCtrl+E   Exportar documentacion del proyecto\nCtrl+1   Rutas y endpoints\nCtrl+2   Entidades y esquemas\nCtrl+3   Seguridad y cookies\nCtrl+4   Memoria en vivo\nCtrl+B   Mostrar u ocultar simulador\nF5       Enviar peticion HTTP\nCtrl+Q   Salir":
+        "Ctrl+N   New project\nCtrl+Shift+N   New empty project\nCtrl+O   Import project\nCtrl+S   Export workspace\nCtrl+E   Export project documentation\nCtrl+1   Routes & endpoints\nCtrl+2   Entities & schemas\nCtrl+3   Security & cookies\nCtrl+4   Live memory\nCtrl+B   Show/hide simulator\nF5       Send HTTP request\nCtrl+Q   Exit",
     "SimAPI {version}\nEntorno local de simulacion REST para escritorio.\n\nInterfaz nativa con Tkinter y backend Python de biblioteca estandar.\nTemas: Suizo, Industrial y Clasico 95, en claro y oscuro.\n\nEstado: {path}":
         "SimAPI {version}\nLocal REST simulation environment for the desktop.\n\nNative Tkinter interface with a standard-library Python backend.\nThemes: Swiss, Industrial and Classic 95, in light and dark.\n\nState: {path}",
 }

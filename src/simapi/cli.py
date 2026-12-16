@@ -9,6 +9,7 @@ from pathlib import Path
 
 from sim_api.server import ServerManager
 
+from .export import build_document, format_for_path, write_document
 from .store import Store
 
 APP_NAME = "SimAPI"
@@ -59,7 +60,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--no-welcome", action="store_true",
                         help="Omite el asistente de configuracion visual inicial.")
     parser.add_argument("--reset-state", action="store_true",
-                        help="Respalda y restaura los proyectos de ejemplo antes de arrancar.")
+                        help="Respalda el estado actual y arranca con un proyecto vacio.")
+    parser.add_argument("--export", metavar="RUTA",
+                        help="Exporta solo el proyecto activo como documento legible "
+                             "(.json o .md) y termina sin abrir la interfaz.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     return parser.parse_args(argv)
 
@@ -76,6 +80,35 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[SimAPI] Estado anterior respaldado en {backup}")
 
     store = Store(data_dir, default_defaults_path())
+
+    if args.export:
+        state = store.snapshot()
+        active_id = state.get("activeProjectId")
+        project = next(
+            (p for p in state["projects"] if p["id"] == active_id),
+            state["projects"][0],
+        )
+        document = build_document(
+            project,
+            host=args.host,
+            language=state.get("language", "es"),
+            app_version=VERSION,
+        )
+        try:
+            target = write_document(document, args.export)
+        except OSError as exc:
+            print(
+                f"[SimAPI] No se pudo exportar: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        fmt = "Markdown" if format_for_path(target) == "markdown" else "JSON"
+        print(
+            f"[SimAPI] Documentacion del proyecto «{project['name']}» "
+            f"exportada en {target} ({fmt})."
+        )
+        return 0
+
     manager = ServerManager(store, host=args.host)
     manager.reconcile()
 
